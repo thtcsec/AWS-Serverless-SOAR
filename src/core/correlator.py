@@ -121,7 +121,7 @@ class IncidentCorrelator:
         shared = set(keys(a)).intersection(keys(b))
         if not shared:
             return 0
-        score = sum(30 if field == "resource" else 25 for field, _ in shared)
+        score: float = sum(30 if field == "resource" else 25 for field, _ in shared)
         if sa:
             score += 15
         if a.source_ip and a.source_ip == b.source_ip and a.source_ip != "unknown":
@@ -160,7 +160,11 @@ class IncidentCorrelator:
                 when = event_time(item.timestamp)
                 if when and item.platform == incident.platform and scope(item) == scope(incident):
                     ages.append((ts - when).total_seconds())
-            return tuple(sum(0 <= age < w for age in ages) for w in (60, 300, 3600))
+
+            def count(window: int) -> int:
+                return sum(0 <= age < window for age in ages)
+
+            return count(60), count(300), count(3600)
 
     def get_campaign_summary(self) -> list[dict[str, Any]]:
         with self._lock:
