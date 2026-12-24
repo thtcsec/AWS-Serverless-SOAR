@@ -19,6 +19,21 @@ def elapsed_seconds(record: dict[str, Any]) -> float:
         return float("inf")
 
 
+def event_identity(event: dict[str, Any]) -> Any:
+    """Prefer scoped provider IDs. Preserve finding updates as distinct events."""
+    detail = event.get("detail") or {}
+    if isinstance(detail, dict) and detail.get("eventID") and event.get("account"):
+        return ["cloudtrail", event["account"], event.get("region"), detail["eventID"]]
+    if event.get("source") and event.get("account") and event.get("id"):
+        return ["eventbridge", event["account"], event["source"], event["id"]]
+    return event
+
+
+def claim_key(identity: Any) -> str:
+    payload = json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return "event:" + hashlib.sha256(payload.encode()).hexdigest()
+
+
 class EventGuard:
     def __init__(self, store: ApprovalStore) -> None:
         self.store = store
@@ -31,10 +46,12 @@ class EventGuard:
             or str(event.get("approval_action", "")).lower() in {"approve", "reject", "status"}
         ):
             return process(event)
-        payload = json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False)
-        key = "event:" + hashlib.sha256(payload.encode()).hexdigest()
+        identity = event_identity(event)
+        key = claim_key(identity)
+        # An identical delivery may have been claimed before the provider-ID migration.
+        legacy = self.store.get(claim_key(event)) if identity is not event else None
         now = datetime.now(UTC).isoformat()
-        if not self.store.create_once(
+        if legacy or not self.store.create_once(
             {
                 "incident_id": key,
                 "status": "processing",
@@ -42,7 +59,8 @@ class EventGuard:
                 "updated_at": now,
             }
         ):
-            record = self.store.get(key) or {}
+            record = legacy or self.store.get(key) or {}
+            key = record.get("incident_id", key)
             status = record.get("status", "unknown")
             if status == "completed":
                 return {"statusCode": 200, "body": {"status": "duplicate", "event_key": key}}

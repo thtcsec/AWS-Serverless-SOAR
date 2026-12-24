@@ -44,7 +44,7 @@ class ThreatIntelService:
             data = response.json()
             stats = data.get("data", {}).get("attributes", {}).get("last_analysis_stats", {})
             return {
-                "malicious": stats.get("malicious", 0),
+                "malicious": stats.get("malicious"),
                 "suspicious": stats.get("suspicious", 0),
                 "harmless": stats.get("harmless", 0),
                 "undetected": stats.get("undetected", 0),
@@ -70,7 +70,7 @@ class ThreatIntelService:
             data = response.json()
             attributes = data.get("data", {})
             return {
-                "abuseConfidenceScore": attributes.get("abuseConfidenceScore", 0),
+                "abuseConfidenceScore": attributes.get("abuseConfidenceScore"),
                 "totalReports": attributes.get("totalReports", 0),
                 "lastReportedAt": attributes.get("lastReportedAt"),
             }

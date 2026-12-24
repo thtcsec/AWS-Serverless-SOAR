@@ -64,8 +64,7 @@ class TestHandleEvent:
         result = health()
         assert result["statusCode"] == 200
         assert result["body"]["status"] == "ok"
-        assert result["body"]["pipeline"] == "IncidentPipeline"
-        assert "EC2ContainmentPlaybook" in result["body"]["playbooks_registered"]
+        assert result["body"] == {"status": "ok"}
 
     def test_lambda_handler_health_shortcut(self):
         result = lambda_handler({"health": True}, None)

@@ -46,8 +46,7 @@ class TestIncidentCorrelator:
         correlator.ingest(incident_b)
 
         related = correlator.find_related("inc-001")
-        assert len(related) == 1
-        assert related[0].incident_id == "inc-002"
+        assert related == []  # A shared IP alone is insufficient.
 
     def test_ingest_and_find_by_actor(self, correlator, incident_a, incident_c):
         correlator.ingest(incident_a)

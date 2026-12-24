@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -36,6 +35,8 @@ class UnifiedIncident(BaseModel):
     resource_type: str = ""
     risk_score: float = 0.0
     decision: str = "IGNORE"
+    correlation_scope: str = ""
+    event_counts: tuple[int, int, int] = (0, 0, 0)
     anomaly_score: float = 0.0
     threat_classification: dict[str, Any] = Field(default_factory=dict)
     intel_summary: dict[str, Any] = Field(default_factory=dict)
@@ -63,6 +64,17 @@ class EventNormalizer:
     """Normalize native AWS security events into UnifiedIncident objects."""
 
     @staticmethod
+    def _identity(event: dict[str, Any], fallback: str) -> str:
+        import json
+
+        from .event_guard import event_identity
+
+        key = event_identity(event)
+        if key is event:
+            key = {k: v for k, v in event.items() if k not in {"dry_run", "preview_only", "execution_mode"}}
+        return json.dumps([fallback, key], sort_keys=True, default=str)
+
+    @staticmethod
     def _generate_id(event_type: str, resource: str, timestamp: str) -> str:
         raw = f"{event_type}:{resource}:{timestamp}"
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -87,8 +99,8 @@ class EventNormalizer:
             "calledBy", "unknown"
         )
 
-        ts = event_data.get("time", datetime.now(UTC).isoformat())
-        incident_id = cls._generate_id("guardduty", resource_id, ts)
+        ts = event_data.get("time") or ""
+        incident_id = cls._generate_id("guardduty", cls._identity(event_data, resource_id), ts)
 
         severity_val = detail.get("severity", 0)
         if severity_val >= 7:
@@ -126,9 +138,9 @@ class EventNormalizer:
         actor = user_identity.get("userName", user_identity.get("arn", "unknown"))
         source_ip = detail.get("sourceIPAddress", "")
         action = detail.get("eventName", "")
-        ts = datetime.now(UTC).isoformat()
+        ts = detail.get("eventTime") or event_data.get("time") or ""
 
-        incident_id = cls._generate_id("iam", actor, ts)
+        incident_id = cls._generate_id("iam", cls._identity(event_data, actor), ts)
         correlation_keys = [k for k in [source_ip, actor] if k]
 
         return UnifiedIncident(
@@ -157,9 +169,9 @@ class EventNormalizer:
         source_ip = detail.get("sourceIPAddress", "")
         action = detail.get("eventName", "")
         bucket = request_params.get("bucketName", "")
-        ts = datetime.now(UTC).isoformat()
+        ts = detail.get("eventTime") or event_data.get("time") or ""
 
-        incident_id = cls._generate_id("s3", bucket, ts)
+        incident_id = cls._generate_id("s3", cls._identity(event_data, bucket), ts)
         correlation_keys = [k for k in [source_ip, actor, bucket] if k]
 
         return UnifiedIncident(
@@ -188,9 +200,9 @@ class EventNormalizer:
         source_ip = detail.get("sourceIPAddress", "")
         action = detail.get("eventName", "")
         db_id = request_params.get("dBInstanceIdentifier", request_params.get("dbInstanceIdentifier", ""))
-        ts = datetime.now(UTC).isoformat()
+        ts = detail.get("eventTime") or event_data.get("time") or ""
 
-        incident_id = cls._generate_id("rds", db_id or actor, ts)
+        incident_id = cls._generate_id("rds", cls._identity(event_data, db_id or actor), ts)
         correlation_keys = [k for k in [source_ip, actor, db_id] if k]
 
         return UnifiedIncident(
@@ -225,9 +237,9 @@ class EventNormalizer:
             or request_params.get("id", "")
             or actor
         )
-        ts = datetime.now(UTC).isoformat()
+        ts = detail.get("eventTime") or event_data.get("time") or ""
 
-        incident_id = cls._generate_id("cicd", resource, ts)
+        incident_id = cls._generate_id("cicd", cls._identity(event_data, resource), ts)
         correlation_keys = [k for k in [source_ip, actor, resource] if k]
 
         return UnifiedIncident(
@@ -273,8 +285,8 @@ class EventNormalizer:
         """Normalize a WAF / API Gateway abuse event."""
         detail = event_data.get("detail", {})
         source_ip = detail.get("sourceIPAddress", detail.get("clientIp", ""))
-        ts = event_data.get("time", datetime.now(UTC).isoformat())
-        incident_id = cls._generate_id("waf", source_ip or "unknown", ts)
+        ts = event_data.get("time") or ""
+        incident_id = cls._generate_id("waf", cls._identity(event_data, source_ip or "unknown"), ts)
 
         return UnifiedIncident(
             incident_id=incident_id,

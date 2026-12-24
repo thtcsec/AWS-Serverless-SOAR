@@ -2,10 +2,7 @@
 Slack Interactivity Request URL handler (Approve / Reject buttons).
 
 Configure Slack App → Interactivity Request URL to this Lambda Function URL
-(or API Gateway). Requires SLACK_SIGNING_SECRET.
-
-Falls back to allowing unsigned payloads only when SLACK_SIGNING_SECRET is unset
-(local lab). Production must set the secret.
+(or API Gateway). Requires SLACK_SIGNING_SECRET and SLACK_APPROVER_IDS (comma-separated team_id:user_id).
 """
 
 from __future__ import annotations
@@ -27,16 +24,15 @@ logger = logging.getLogger(__name__)
 def _verify_slack_signature(headers: dict[str, str], body: bytes) -> bool:
     secret = os.environ.get("SLACK_SIGNING_SECRET", "")
     if not secret:
-        logger.warning("SLACK_SIGNING_SECRET unset — skipping signature verification (lab only)")
-        return True
+        return False
 
     ts = headers.get("x-slack-request-timestamp") or headers.get("X-Slack-Request-Timestamp") or ""
     sig = headers.get("x-slack-signature") or headers.get("X-Slack-Signature") or ""
-    if not ts or not sig:
+    if not ts.isascii() or not ts.isdigit() or len(ts) > 12 or not sig or not sig.isascii():
         return False
     if abs(time.time() - int(ts)) > 60 * 5:
         return False
-    basestring = f"v0:{ts}:{body.decode('utf-8')}".encode()
+    basestring = f"v0:{ts}:".encode() + body
     digest = "v0=" + hmac.new(secret.encode(), basestring, hashlib.sha256).hexdigest()
     return hmac.compare_digest(digest, sig)
 
@@ -86,7 +82,11 @@ def handle_slack_interaction(event: dict[str, Any], context: Any = None) -> dict
     action = actions[0]
     action_id = action.get("action_id", "")
     incident_id = action.get("value", "")
-    user = (payload.get("user") or {}).get("username") or (payload.get("user") or {}).get("id") or "slack"
+    team = (payload.get("team") or {}).get("id")
+    uid = (payload.get("user") or {}).get("id")
+    user = f"{team}:{uid}"
+    if not team or not uid or user not in os.getenv("SLACK_APPROVER_IDS", "").replace(" ", "").split(","):
+        return {"statusCode": 403, "body": "not authorized"}
 
     if action_id == "soar_approve":
         result = pipeline.resume_approval(incident_id=incident_id, action="approve", actor=f"slack:{user}")
@@ -97,7 +97,9 @@ def handle_slack_interaction(event: dict[str, Any], context: Any = None) -> dict
     else:
         return {"statusCode": 200, "body": ""}
 
-    logger.info("Slack interaction handled: %s", result)
+    if result.get("statusCode") != 200:
+        text = "Action unsuccessful. Check incident status."
+    logger.info("Slack interaction status %s", result.get("statusCode"))
     # Replace original message with outcome (Slack expects JSON body for response_url style;
     # Function URL can return message update payload when response_type used via response_url —
     # simplest: return ephemeral replacement text).

@@ -3,13 +3,15 @@
 ## Behavior
 
 The pipeline claims an event before normalization, notification, or remediation.
-The key is `event:` followed by SHA-256 of its canonical JSON payload (sorted keys).
+The key is `event:` followed by SHA-256 of a canonical JSON identity.
+CloudTrail uses account, region and eventID. EventBridge uses account, source and id.
+Without the required identifiers the full canonical payload is used. Exact legacy payload claims remain readable. Drain old workers and outstanding deliveries before migrating because changed metadata cannot be matched to historical full-payload hashes.
 Redelivery of the same payload returns `200 / duplicate` after successful processing.
 Concurrent delivery returns `503 / event_in_progress` while the first worker is active.
 Failed or stalled claims return `409 / event_requires_review`; they never automatically
 replay a possibly partially executed containment action.
 
-Different payloads are independent events. Producers must preserve their source event IDs
+Producers must preserve their source event IDs
 and timestamps across redelivery and provide distinct IDs or timestamps for new occurrences.
 This is event-level deduplication, not a transaction across cloud remediation APIs.
 Dry-run and preview requests do not consume live event claims.
@@ -31,7 +33,7 @@ Expired approval requests cannot start remediation. The deadline is checked agai
 inside the atomic claim operation. Legacy records without a deadline are treated as
 expired; review and create a fresh approval instead of reviving an old request.
 
-Inspect an approval through the canonical handler:
+In an isolated trusted lab with `ALLOW_DIRECT_APPROVALS=true`, inspect an approval through the handler. Production handlers deny direct commands by default.
 
 ```json
 {"approval_action": "status", "incident_id": "<incident-id>"}

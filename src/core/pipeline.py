@@ -21,7 +21,6 @@ from src.core.approval_store import (
     positive_seconds,
 )
 from src.core.audit_logger import AuditAction, AuditLogger, get_audit_logger
-from src.core.correlator import IncidentCorrelator
 from src.core.event_guard import EventGuard, elapsed_seconds
 from src.core.event_normalizer import EventNormalizer, UnifiedIncident
 from src.core.metrics import emit_metric
@@ -31,9 +30,12 @@ from src.integrations.slack_notifier import SlackNotifier
 from src.ml.threat_classifier import ThreatClassifier
 from src.playbooks.registry import PlaybookRegistry
 
+from .correlation_store import correlation_store
+from .correlator import IncidentCorrelator
+
 logger = logging.getLogger("aws-soar.pipeline")
 
-_correlator = IncidentCorrelator()
+_correlator = IncidentCorrelator(store=correlation_store())
 
 
 class IncidentPipeline:
@@ -67,6 +69,8 @@ class IncidentPipeline:
         # Resume path: Slack button / manual invoke
         action = str(event_data.get("approval_action") or "").lower()
         if action in {"approve", "reject", "status"}:
+            if os.getenv("ALLOW_DIRECT_APPROVALS") != "true":
+                return {"statusCode": 403, "body": {"error": "direct_approvals_disabled"}}
             return self.resume_approval(
                 incident_id=str(event_data.get("incident_id") or ""),
                 action=action,
@@ -97,8 +101,12 @@ class IncidentPipeline:
             k: event_data[k] for k in ("dry_run", "preview_only", "execution_mode") if k in event_data
         }
 
-        self._correlator.ingest(incident)
-        related = self._correlator.find_related(incident.incident_id)
+        preview = (
+            event_data.get("dry_run") or event_data.get("preview_only") or event_data.get("execution_mode") == "dry_run"
+        )
+        related = []
+        if not preview and incident.timestamp:
+            related = self._correlator.correlate(incident)
         incident.related_incidents = [r.incident_id for r in related]
 
         self._audit.log(
@@ -139,11 +147,12 @@ class IncidentPipeline:
             )
 
         if incident.decision == "REQUIRE_APPROVAL":
-            self._request_approval(incident, score_result)
+            if not preview:
+                self._request_approval(incident, score_result)
             return self._finalize(
                 incident,
                 {
-                    "status": "pending_approval",
+                    "status": "preview" if preview else "pending_approval",
                     "incident_id": incident.incident_id,
                     "decision": incident.decision,
                     "risk_score": incident.risk_score,
@@ -302,7 +311,8 @@ class IncidentPipeline:
             score_result=score_result,
         )
         try:
-            self._approvals.put(record)
+            if not self._approvals.create_once(record):
+                raise RuntimeError("An approval already exists for this incident")
         except Exception as exc:
             logger.error("Failed to persist pending approval: %s", exc)
             raise

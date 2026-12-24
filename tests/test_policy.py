@@ -11,8 +11,6 @@ class TestPolicyAnomalyWiring:
     def test_anomaly_boost_applied_to_risk_score(self):
         anomaly = MagicMock()
         anomaly.predict.return_value = -0.8
-        anomaly._history = []
-        anomaly._extract_features.side_effect = lambda d: [0.0] * 5
 
         intel = MagicMock()
         intel.get_ip_report.return_value = {}
@@ -24,6 +22,8 @@ class TestPolicyAnomalyWiring:
         )
         incident = UnifiedIncident(
             incident_id="t1",
+            timestamp="2026-01-01T00:00:00Z",
+            event_counts=(1, 1, 1),
             raw_event_type="GuardDutyFinding",
             severity="HIGH",
             source_ip="1.2.3.4",
@@ -39,15 +39,13 @@ class TestPolicyAnomalyWiring:
         assert result["risk_score"] == 45.0
         assert result["decision"] == "REQUIRE_APPROVAL"
 
-    def test_heuristic_cold_start_for_critical_severity(self):
-        features = {
-            "hour_of_day": 12.0,
-            "day_of_week": 1.0,
-            "ip_reputation_score": 0.0,
-            "action_risk_level": 10.0,
-            "request_frequency": 1.0,
-        }
-        assert PolicyEngine._heuristic_anomaly(features) == -0.55
+    def test_critical_cold_start_requires_review_without_double_counting(self):
+        incident = UnifiedIncident(severity="CRITICAL", timestamp="2026-01-01T00:00:00Z")
+        result = PolicyEngine().evaluate(incident)
+        assert result["risk_score"] == 30
+        assert result["intel_status"] == "UNKNOWN"
+        assert result["anomaly_score"] == 0
+        assert result["decision"] == "REQUIRE_APPROVAL"
 
     def test_s3_evaluate_skips_anomaly_scoring(self):
         policy = PolicyEngine()

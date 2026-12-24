@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from src.core.policy_config import get_policy_config
+from ..core.policy_config import get_policy_config
 
 logger = logging.getLogger(__name__)
 
@@ -17,18 +17,47 @@ class ScoringEngine:
     AUTO_ISOLATE_THRESHOLD = float(_policy["auto_isolate_threshold"])
 
     @staticmethod
+    def contextual_score(
+        severity: float,
+        intelligence: float | None,
+        criticality: float | None,
+        anomaly: float | None,
+        impact: float | None,
+    ) -> dict[str, float]:
+        """Shadow evaluation only. Do not apply legacy response thresholds to this score."""
+        values = (severity, intelligence, criticality, anomaly, impact)
+        weighted = [(w, x) for w, x in zip((30, 20, 20, 15, 15), values, strict=True) if x is not None]
+        if any(not 0 <= x <= 100 for _, x in weighted):
+            raise ValueError("Context signals must be in [0,100]")
+        coverage = sum(w for w, _ in weighted)
+        return {"score": round(sum(w * x for w, x in weighted) / coverage, 2), "coverage": coverage / 100}
+
+    @staticmethod
     def calculate_risk_score(
         intel_data: dict[str, Any],
         initial_severity: float,
         anomaly_score: float = 0.0,
+        *,
+        review_reason: str = "",
     ) -> dict[str, Any]:
         """
         Calculate a weighted risk score (0-100).
         Formula: (VT_malicious * 2) + (Abuse_score * 0.5) + (Initial_Severity * 3) + Anomaly_boost
         Anomaly_boost applies when anomaly_score < anomaly_flag_threshold (from Nickel policy).
         """
-        vt_malicious = intel_data.get("virustotal", {}).get("malicious", 0)
-        abuse_score = intel_data.get("abuseipdb", {}).get("abuseConfidenceScore", 0)
+
+        def signal(provider: str, field: str, limit: int) -> int | None:
+            report = intel_data.get(provider)
+            if not isinstance(report, dict) or report.get("error"):
+                return None
+            value = report.get(field)
+            return value if type(value) is int and 0 <= value <= limit else None
+
+        vt = signal("virustotal", "malicious", 10000)
+        abuse = signal("abuseipdb", "abuseConfidenceScore", 100)
+        observed = int(vt is not None) + int(abuse is not None)
+        intel_status = ("UNKNOWN", "PARTIAL", "KNOWN")[observed]
+        vt_malicious, abuse_score = vt or 0, abuse or 0
 
         anomaly_boost = ScoringEngine.ANOMALY_BOOST if anomaly_score < ScoringEngine.ANOMALY_FLAG_THRESHOLD else 0.0
 
@@ -36,24 +65,45 @@ class ScoringEngine:
         normalized_score = min(float(raw_score), 100.0)
 
         decision = ScoringEngine._determine_decision(normalized_score)
+        if initial_severity >= 10:
+            review_reason = review_reason or "maximum severity"
+        if decision == "AUTO_ISOLATE" and observed < 2:
+            review_reason = review_reason or "incomplete intelligence"
+        if review_reason:
+            decision = "REQUIRE_APPROVAL"
         rationale = ScoringEngine._build_rationale(
             normalized_score=normalized_score,
             decision=decision,
-            vt_malicious=vt_malicious,
-            abuse_score=abuse_score,
+            vt_malicious=vt,
+            abuse_score=abuse,
             initial_severity=initial_severity,
             anomaly_boost=anomaly_boost,
         )
 
+        if review_reason:
+            rationale["decision_rationale"] = (
+                f"Analyst approval required ({review_reason}), score {normalized_score:.1f}."
+            )
+        signals = [v for v in (min(100, vt * 5) if vt is not None else None, abuse) if v is not None]
+        shadow = ScoringEngine.contextual_score(
+            initial_severity * 10,
+            max(signals) if signals else None,
+            None,
+            (100 if anomaly_boost else 0) if anomaly_score else None,
+            None,
+        )
         return {
+            "risk_v2_shadow": shadow,
+            "intel_status": intel_status,
+            "review_reason": review_reason,
             "risk_score": normalized_score,
             "decision": decision,
             "decision_rationale": rationale["decision_rationale"],
             "recommended_action": rationale["recommended_action"],
             "summary": rationale["summary"],
             "breakdown": {
-                "vt_malicious": vt_malicious,
-                "abuse_confidence": abuse_score,
+                "vt_malicious": vt,
+                "abuse_confidence": abuse,
                 "initial_severity": initial_severity,
                 "anomaly_boost": anomaly_boost,
             },
@@ -72,8 +122,8 @@ class ScoringEngine:
         *,
         normalized_score: float,
         decision: str,
-        vt_malicious: int,
-        abuse_score: int,
+        vt_malicious: int | None,
+        abuse_score: int | None,
         initial_severity: float,
         anomaly_boost: float,
     ) -> dict[str, str]:

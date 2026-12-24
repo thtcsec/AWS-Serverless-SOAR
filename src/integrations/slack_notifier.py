@@ -414,8 +414,7 @@ class SlackNotifier:
 
         Interactive button clicks require a Slack App Interactivity Request URL
         pointing at slack_interactions HTTP handler. Incoming webhooks can still
-        render the blocks for analysts; resume also works via API:
-        {"approval_action":"approve","incident_id":"..."}.
+        render the blocks for analysts. Direct approval commands are disabled by default.
         """
         incident_id = str(approval_data.get("incident_id") or "unknown")
         title = approval_data.get("title") or "Approval Required"
@@ -426,7 +425,7 @@ class SlackNotifier:
         anomaly_score = approval_data.get("anomaly_score", "N/A")
         ttps = approval_data.get("mitre_ttps") or []
         ttp_text = ", ".join(str(item) for item in list(ttps)[:5]) or "n/a"
-        resume_hint = f'Or invoke SOAR with `{{"approval_action":"approve","incident_id":"{incident_id}"}}`'
+        resume_hint = "Use the configured analyst approval channel."
 
         message = {
             "username": "SOAR Bot",

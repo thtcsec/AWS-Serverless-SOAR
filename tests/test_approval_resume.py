@@ -11,7 +11,7 @@ from src.playbooks.registry import PlaybookRegistry
 
 
 def _pending_pipeline():
-    store = MemoryApprovalStore()
+    store = MemoryApprovalStore(records={})
     incident = _incident()
     store.put(
         build_pending_record(
@@ -26,8 +26,10 @@ def _pending_pipeline():
 
 @patch("src.core.pipeline.SlackNotifier")
 def test_redelivery_does_not_reset_or_notify_pending_approval(mock_slack):
-    pipe, store, incident_id = _pending_pipeline()
+    store = MemoryApprovalStore(records={})
+    pipe = IncidentPipeline(registry=PlaybookRegistry(), approval_store=store)
     incident = _incident()
+    incident_id = incident.incident_id
     pipe._policy = MagicMock()
     pipe._policy.evaluate.return_value = {}
     incident.decision = "REQUIRE_APPROVAL"
@@ -73,7 +75,8 @@ def test_status_reports_stalled_execution_without_replaying():
     record["updated_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     store.put(record)
     with patch.object(pipe._registry, "dispatch") as dispatch:
-        result = pipe.process({"approval_action": "status", "incident_id": incident_id})
+        with patch.dict("os.environ", {"ALLOW_DIRECT_APPROVALS": "true"}):
+            result = pipe.process({"approval_action": "status", "incident_id": incident_id})
         assert result["body"]["status"] == "stalled"
         assert result["body"]["requires_review"] is True
         assert pipe.resume_approval(incident_id=incident_id, action="approve")["statusCode"] == 409
@@ -152,7 +155,7 @@ def _incident() -> UnifiedIncident:
 
 @patch("src.core.pipeline.SlackNotifier")
 def test_request_approval_persists_and_notifies(mock_slack_cls):
-    store = MemoryApprovalStore()
+    store = MemoryApprovalStore(records={})
     registry = PlaybookRegistry()
     pipe = IncidentPipeline(registry=registry, approval_store=store)
     mock_slack_cls.return_value.send_interactive_approval.return_value = {"notification_sent": True}
@@ -171,7 +174,7 @@ def test_request_approval_persists_and_notifies(mock_slack_cls):
 
 
 def test_resume_reject():
-    store = MemoryApprovalStore()
+    store = MemoryApprovalStore(records={})
     store.put(
         build_pending_record(
             incident_id="inc-approve-1",
@@ -188,7 +191,7 @@ def test_resume_reject():
 
 
 def test_resume_approve_dispatches_playbook():
-    store = MemoryApprovalStore()
+    store = MemoryApprovalStore(records={})
     inc = _incident()
     store.put(
         build_pending_record(
@@ -219,7 +222,7 @@ def test_resume_approve_dispatches_playbook():
 
 
 def test_process_approval_action_envelope():
-    store = MemoryApprovalStore()
+    store = MemoryApprovalStore(records={})
     store.put(
         build_pending_record(
             incident_id="inc-approve-1",
@@ -229,5 +232,6 @@ def test_process_approval_action_envelope():
         )
     )
     pipe = IncidentPipeline(registry=PlaybookRegistry(), approval_store=store)
-    result = pipe.process({"approval_action": "reject", "incident_id": "inc-approve-1", "actor": "api"})
+    with patch.dict("os.environ", {"ALLOW_DIRECT_APPROVALS": "true"}):
+        result = pipe.process({"approval_action": "reject", "incident_id": "inc-approve-1", "actor": "api"})
     assert result["body"]["status"] == "rejected"

@@ -1,74 +1,173 @@
-"""
-AWS SOAR — Cross-Cloud Incident Correlator
-Correlates security incidents based on shared IOCs such as IP addresses,
-actor identities, and temporal proximity.
-"""
+"""Bounded event-time graph and entity event counts."""
 
 from __future__ import annotations
 
-import logging
-from collections import defaultdict
-from datetime import datetime
+import hashlib
+import json
+from collections import OrderedDict, defaultdict, deque
+from datetime import UTC, datetime
+from threading import RLock
+from time import monotonic, time
 from typing import Any
 
-from src.core.event_normalizer import UnifiedIncident
+from .event_normalizer import UnifiedIncident
 
-logger = logging.getLogger("aws-soar.correlator")
+CORRELATION_WINDOW_SECONDS = 300
 
-# Time window for correlation (seconds)
-CORRELATION_WINDOW_SECONDS = 300  # 5 minutes
+
+def event_time(value: str) -> datetime | None:
+    try:
+        ts = datetime.fromisoformat(value)
+        return ts.astimezone(UTC) if ts.tzinfo else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def scope(item: UnifiedIncident) -> str:
+    if item.correlation_scope:
+        return item.correlation_scope
+    raw = item.raw_event
+    project = raw.get("resource") or {}
+    label = project.get("labels") if isinstance(project, dict) else None
+    label = label if isinstance(label, dict) else {}
+    account = raw.get("account") or label.get("project_id")
+    if not account:
+        path = raw.get("resourceName") or raw.get("logName") or ""
+        account = path.split("projects/", 1)[1].split("/")[0] if "projects/" in path else ""
+    return str(account or "")
+
+
+def keys(item: UnifiedIncident):
+    for field in ("actor", "resource"):
+        value = getattr(item, field)
+        if value and value.lower() not in {"unknown", "anonymous", "n/a", "-"} and value != item.source_ip:
+            yield field, value
 
 
 class IncidentCorrelator:
-    """In-memory incident log with IOC-based correlation."""
-
-    def __init__(self) -> None:
+    def __init__(self, *, ttl=3600, capacity=10000, clock=monotonic, store=None) -> None:
+        if ttl <= 0 or capacity < 1:
+            raise ValueError("Invalid retention bounds")
+        self._store = store
+        self._ttl, self._capacity, self._clock = ttl, capacity, clock
         self._incidents: dict[str, UnifiedIncident] = {}
-        self._ip_index: dict[str, list[str]] = defaultdict(list)
-        self._actor_index: dict[str, list[str]] = defaultdict(list)
+        self._expiry: OrderedDict[str, float] = OrderedDict()
+        self._index: dict[tuple[str, str], set[str]] = defaultdict(set)
+        self._lock = RLock()
+
+    def correlate(self, item: UnifiedIncident) -> list[UnifiedIncident]:
+        """Use an isolated view for remote queries so expired rows cannot linger locally."""
+        ts = event_time(item.timestamp)
+        if not ts or not item.incident_id:
+            return []
+        view = self
+        if self._store is not None:
+            view = IncidentCorrelator(capacity=self._capacity)
+            now = int(time())
+            row = item.model_dump(
+                include={"incident_id", "actor", "resource", "timestamp", "severity", "source_ip", "platform"}
+            )
+            row["correlation_scope"] = scope(item)
+            for field, value in keys(item):
+                identity = json.dumps([item.platform, scope(item), field, value])
+                partition = hashlib.sha256(identity.encode()).hexdigest()
+                for entry in self._store.record(partition, row, now + self._ttl):
+                    if entry["expires_at"] > now:
+                        view.ingest(UnifiedIncident.model_validate(entry["incident"]))
+        with view._lock:
+            view.ingest(item)
+            item.event_counts = view.counts(item)
+            return view.find_related(item.incident_id)
+
+    def _forget(self, iid: str) -> None:
+        previous = self._incidents.pop(iid)
+        del self._expiry[iid]
+        for key in keys(previous):
+            self._index[key].discard(iid)
+            if not self._index[key]:
+                del self._index[key]
+
+    def _expire(self) -> None:
+        now = self._clock()
+        while self._expiry and next(iter(self._expiry.values())) <= now:
+            self._forget(next(iter(self._expiry)))
 
     def ingest(self, incident: UnifiedIncident) -> None:
-        """Add an incident to the correlation store."""
-        iid = incident.incident_id
-        self._incidents[iid] = incident
+        with self._lock:
+            self._expire()
+            iid = incident.incident_id
+            if not iid or not event_time(incident.timestamp):
+                return
+            if iid in self._incidents:
+                self._forget(iid)
+            while len(self._expiry) >= self._capacity:
+                self._forget(next(iter(self._expiry)))
+            self._incidents[iid] = incident.model_copy(update={"raw_event": {}, "correlation_scope": scope(incident)})
+            self._expiry[iid] = self._clock() + self._ttl
+            for key in keys(incident):
+                self._index[key].add(iid)
 
-        if incident.source_ip:
-            self._ip_index[incident.source_ip].append(iid)
-        if incident.actor:
-            self._actor_index[incident.actor].append(iid)
-
-        logger.info(f"Ingested incident {iid} ({incident.raw_event_type})")
+    @staticmethod
+    def confidence(a: UnifiedIncident, b: UnifiedIncident) -> float:
+        ta, tb = event_time(a.timestamp), event_time(b.timestamp)
+        if not ta or not tb:
+            return 0
+        delta = abs((ta - tb).total_seconds())
+        if delta > CORRELATION_WINDOW_SECONDS:
+            return 0
+        sa, sb = scope(a), scope(b)
+        if a.platform != b.platform or sa != sb:
+            return 0
+        shared = set(keys(a)).intersection(keys(b))
+        if not shared:
+            return 0
+        score = sum(30 if field == "resource" else 25 for field, _ in shared)
+        if sa:
+            score += 15
+        if a.source_ip and a.source_ip == b.source_ip and a.source_ip != "unknown":
+            score += 15
+        score += 10 * (1 - delta / CORRELATION_WINDOW_SECONDS)
+        return score / 100
 
     def find_related(self, incident_id: str) -> list[UnifiedIncident]:
-        """Find incidents related to the given incident by shared IOCs."""
-        target = self._incidents.get(incident_id)
-        if not target:
-            return []
+        with self._lock:
+            self._expire()
+            target = self._incidents.get(incident_id)
+            if not target:
+                return []
+            return self._related(target)
 
-        related_ids: set[str] = set()
+    def _related(self, target):
+        incident_id = target.incident_id
+        candidates = set().union(*(self._index.get(k, set()) for k in keys(target)))
+        candidates.discard(incident_id)
+        return [
+            self._incidents[k].model_copy(deep=True)
+            for k in sorted(candidates)
+            if self.confidence(target, self._incidents[k]) >= 0.30
+        ]
 
-        # Match by IP
-        if target.source_ip and target.source_ip in self._ip_index:
-            related_ids.update(self._ip_index[target.source_ip])
-
-        # Match by actor
-        if target.actor and target.actor in self._actor_index:
-            related_ids.update(self._actor_index[target.actor])
-
-        # Remove self
-        related_ids.discard(incident_id)
-
-        # Filter by time proximity
-        related = []
-        for rid in related_ids:
-            candidate = self._incidents[rid]
-            if self._within_window(target, candidate):
-                related.append(candidate)
-
-        return related
+    def counts(self, incident: UnifiedIncident) -> tuple[int, int, int]:
+        with self._lock:
+            self._expire()
+            ts = event_time(incident.timestamp)
+            key = next(iter(keys(incident)), None)
+            if not ts or not key:
+                return (0, 0, 0)
+            ages = []
+            for iid in self._index.get(key, set()):
+                item = self._incidents[iid]
+                when = event_time(item.timestamp)
+                if when and item.platform == incident.platform and scope(item) == scope(incident):
+                    ages.append((ts - when).total_seconds())
+            return tuple(sum(0 <= age < w for age in ages) for w in (60, 300, 3600))
 
     def get_campaign_summary(self) -> list[dict[str, Any]]:
-        """Group correlated incidents into potential attack campaigns."""
+        with self._lock:
+            self._expire()
+            return self._summary()
+
+    def _summary(self) -> list[dict[str, Any]]:
         visited: set[str] = set()
         campaigns: list[dict[str, Any]] = []
 
@@ -94,32 +193,21 @@ class IncidentCorrelator:
         return campaigns
 
     def _build_cluster(self, start_id: str, visited: set[str]) -> list[str]:
-        """BFS to find all transitively related incidents."""
-        queue = [start_id]
-        cluster: list[str] = []
-
+        # Require a direct edge to the seed so weak chains cannot bridge campaigns.
+        queue = deque([start_id])
+        cluster = []
+        visited.add(start_id)
         while queue:
-            current = queue.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
+            current = queue.popleft()
             cluster.append(current)
-
-            for related in self.find_related(current):
-                if related.incident_id not in visited:
-                    queue.append(related.incident_id)
-
+            if current != start_id:
+                continue
+            for related in self._related(self._incidents[current]):
+                iid = related.incident_id
+                if iid not in visited:
+                    visited.add(iid)
+                    queue.append(iid)
         return cluster
-
-    @staticmethod
-    def _within_window(a: UnifiedIncident, b: UnifiedIncident) -> bool:
-        """Check if two incidents are within the correlation time window."""
-        try:
-            ts_a = datetime.fromisoformat(a.timestamp.replace("Z", "+00:00"))
-            ts_b = datetime.fromisoformat(b.timestamp.replace("Z", "+00:00"))
-            return abs((ts_a - ts_b).total_seconds()) <= CORRELATION_WINDOW_SECONDS
-        except (ValueError, AttributeError):
-            return True  # If timestamps can't be parsed, include by default
 
     @staticmethod
     def _severity_rank(severity: str) -> int:
