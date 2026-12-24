@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 import os
 from typing import Any
@@ -22,6 +23,13 @@ class ThreatIntelService:
                 "virustotal": {"malicious": 20},
                 "abuseipdb": {"abuseConfidenceScore": 80},
             }
+        try:
+            address = ipaddress.ip_address(ip_address)
+        except ValueError:
+            return {"error": "invalid IP address"}
+        if not address.is_global or address.is_multicast or "%" in ip_address:
+            return {"error": "non-public address"}
+        ip_address = str(address)
         report = {
             "ip": ip_address,
             "virustotal": self._query_virustotal(ip_address),
@@ -39,7 +47,9 @@ class ThreatIntelService:
         headers = {"x-apikey": self.vt_api_key}
 
         try:
-            response = requests.get(url, headers=headers, timeout=10)
+            response = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
             data = response.json()
             stats = data.get("data", {}).get("attributes", {}).get("last_analysis_stats", {})
@@ -50,8 +60,8 @@ class ThreatIntelService:
                 "undetected": stats.get("undetected", 0),
             }
         except Exception as e:
-            logger.error(f"VirusTotal query failed: {str(e)}")
-            return {"error": str(e)}
+            logger.error(f"VirusTotal query failed: {type(e).__name__}")
+            return {"error": type(e).__name__}
 
     def _query_abuseipdb(self, ip_address: str) -> dict[str, Any]:
         """Query AbuseIPDB V2 API for IP reputation."""
@@ -65,7 +75,9 @@ class ThreatIntelService:
         headers = {"Accept": "application/json", "Key": self.abuse_api_key}
 
         try:
-            response = requests.get(url, headers=headers, params=params, timeout=10)
+            response = requests.get(url, headers=headers, params=params, timeout=10, allow_redirects=False)
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
             data = response.json()
             attributes = data.get("data", {})
@@ -75,5 +87,5 @@ class ThreatIntelService:
                 "lastReportedAt": attributes.get("lastReportedAt"),
             }
         except Exception as e:
-            logger.error(f"AbuseIPDB query failed: {str(e)}")
-            return {"error": str(e)}
+            logger.error(f"AbuseIPDB query failed: {type(e).__name__}")
+            return {"error": type(e).__name__}

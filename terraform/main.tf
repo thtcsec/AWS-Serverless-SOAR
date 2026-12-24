@@ -48,18 +48,13 @@ resource "aws_route_table_association" "public_rta" {
   route_table_id = aws_route_table.public_rt.id
 }
 
-# Vulnerable SG: Allows all ingress for testing
+# Keep the existing lab security group address. Revoke unmanaged ingress.
 resource "aws_security_group" "vulnerable_sg" {
   name        = "vulnerable-sg-for-testing"
   description = "Intentionally permissive SG for testing GuardDuty"
   vpc_id      = aws_vpc.soar_vpc.id
 
-  ingress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  ingress = []
 
   egress {
     from_port   = 0
@@ -79,7 +74,8 @@ resource "aws_security_group" "isolation_sg" {
   description = "Zero ingress/egress. Applied purely by Incident Response Lambda."
   vpc_id      = aws_vpc.soar_vpc.id
 
-  # Explicitly empty ingress/egress drops ALL traffic
+  ingress = []
+  egress  = []
 
   tags = {
     Name = "soar-isolation-sg"
@@ -100,10 +96,15 @@ data "aws_ami" "amazon_linux_2" {
 }
 
 resource "aws_instance" "target_ec2" {
-  ami                    = data.aws_ami.amazon_linux_2.id
-  instance_type          = "t2.micro"
-  subnet_id              = aws_subnet.public_subnet.id
-  vpc_security_group_ids = [aws_security_group.vulnerable_sg.id]
+  ami                         = data.aws_ami.amazon_linux_2.id
+  instance_type               = "t2.micro"
+  subnet_id                   = aws_subnet.public_subnet.id
+  vpc_security_group_ids      = [aws_security_group.vulnerable_sg.id]
+  associate_public_ip_address = false
+  metadata_options {
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
 
   tags = {
     Name = "SOAR-Target-Instance"

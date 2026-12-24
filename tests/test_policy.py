@@ -51,5 +51,5 @@ class TestPolicyAnomalyWiring:
         policy = PolicyEngine()
         incident = UnifiedIncident(incident_id="s3", raw_event_type="S3CloudTrailEvent")
         result = policy.evaluate(incident)
-        assert result["decision"] == "EVALUATE"
+        assert result["decision"] == "REQUIRE_APPROVAL"
         assert result["anomaly_score"] == 0.0

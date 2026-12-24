@@ -92,3 +92,12 @@ variable "worker_desired_count" {
   type        = number
   default     = 1
 }
+
+variable "worker_digest" {
+  type        = string
+  description = "Approved isolation worker image digest"
+  validation {
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.worker_digest))
+    error_message = "Supply the approved immutable sha256 image digest."
+  }
+}

@@ -2,7 +2,8 @@ import base64
 import json
 import logging
 import os
-import urllib.request
+
+import requests  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -57,15 +58,14 @@ def create_jira_issue(instance_id: str, finding_type: str, severity: float, acti
         }
     }
 
-    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-
-    try:
-        with urllib.request.urlopen(req) as response:  # nosec B310
-            res_data = response.read().decode("utf-8")
-            res_json = json.loads(res_data)
-            issue_key = res_json.get("key")
-            logger.info(f"Successfully created Jira Issue: {issue_key}")
-            return issue_key
-    except Exception as e:
-        logger.error(f"Failed to create Jira Issue: {str(e)}")
+    if not url.startswith("https://"):
         return None
+    try:
+        response = requests.post(
+            url, data=json.dumps(payload).encode("utf-8"), headers=headers, timeout=15, allow_redirects=False
+        )
+        if 200 <= response.status_code < 300:
+            return response.json().get("key")
+    except (requests.RequestException, ValueError) as exc:
+        logger.error("Jira request failed (%s)", type(exc).__name__)
+    return None

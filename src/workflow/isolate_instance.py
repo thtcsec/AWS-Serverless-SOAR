@@ -3,7 +3,6 @@ Enterprise SOAR - Instance Isolation Lambda
 Isolates compromised EC2 instances using security groups
 """
 
-import json
 import os
 import time
 from datetime import UTC, datetime
@@ -19,7 +18,7 @@ def lambda_handler(event, context):
     Output: Event with isolation status
     """
     try:
-        print(f"Starting instance isolation for event: {json.dumps(event)}")
+        print("Starting instance isolation")
 
         # Extract instance information
         finding = event.get("original_finding", {})

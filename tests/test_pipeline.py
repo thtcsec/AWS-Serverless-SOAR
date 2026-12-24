@@ -49,7 +49,7 @@ class TestIncidentPipeline:
         mock_dispatch.assert_called_once()
 
     @patch("src.core.pipeline.SlackNotifier")
-    def test_pipeline_s3_evaluate_dispatches_playbook(self, _mock_slack):
+    def test_pipeline_s3_read_requires_review(self, _mock_slack):
         from tests.conftest import make_s3_cloudtrail_event
 
         pipeline = IncidentPipeline(registry=registry, policy=PolicyEngine())
@@ -59,7 +59,8 @@ class TestIncidentPipeline:
             result = pipeline.process(event)
 
         assert result["statusCode"] == 200
-        mock_dispatch.assert_called_once()
+        mock_dispatch.assert_not_called()
+        assert result["body"]["status"] == "pending_approval"
 
     def test_pipeline_unknown_event_returns_422(self):
         pipeline = IncidentPipeline(registry=registry)

@@ -53,18 +53,13 @@ resource "aws_iam_policy" "slack_integration_policy" {
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = "arn:aws:logs:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:log-group:/aws/lambda/${var.environment}-soar-slack-notifier:*"
       },
       {
         Effect = "Allow"
-        Action = [
-          "ssm:GetParameter",
-          "ssm:GetParameters"
-        ]
+        Action = "ssm:GetParameter"
         Resource = [
-          "arn:aws:ssm:*:*:parameter/soar/slack/*",
-          "arn:aws:ssm:*:*:parameter/soar/jira/*",
-          "arn:aws:ssm:*:*:parameter/soar/siem/*"
+          "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/slack/webhook_url"
         ]
       }
     ]
@@ -173,16 +168,15 @@ resource "aws_iam_policy" "jira_integration_policy" {
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = "arn:aws:logs:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:log-group:/aws/lambda/${var.environment}-soar-jira-manager:*"
       },
       {
         Effect = "Allow"
-        Action = [
-          "ssm:GetParameter",
-          "ssm:GetParameters"
-        ]
+        Action = "ssm:GetParameter"
         Resource = [
-          "arn:aws:ssm:*:*:parameter/soar/jira/*"
+          "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/jira/url",
+          "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/jira/username",
+          "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/jira/api_token"
         ]
       }
     ]
@@ -291,16 +285,14 @@ resource "aws_iam_policy" "siem_integration_policy" {
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = "arn:aws:logs:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:log-group:/aws/lambda/${var.environment}-soar-siem-forwarder:*"
       },
       {
         Effect = "Allow"
-        Action = [
-          "ssm:GetParameter",
-          "ssm:GetParameters"
-        ]
+        Action = "ssm:GetParameter"
         Resource = [
-          "arn:aws:ssm:*:*:parameter/soar/siem/*"
+          "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/siem/endpoint",
+          "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/siem/api_key"
         ]
       }
     ]
@@ -590,3 +582,7 @@ resource "aws_lambda_permission" "allow_siem_eventbridge" {
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.siem_forwarding[0].arn
 }
+
+
+data "aws_caller_identity" "scope" {}
+data "aws_region" "scope" {}

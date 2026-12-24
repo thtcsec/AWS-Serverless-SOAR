@@ -88,7 +88,7 @@ sequenceDiagram
 2. **Transport:** EventBridge → optional SQS buffer (+ DLQ)
 3. **Pipeline:** `IncidentPipeline` — normalize → correlate → score → decision → dispatch
 4. **Playbooks:** containment logic lives only under `src/playbooks/`
-5. **Policy gate:** `IGNORE` (<40) | `REQUIRE_APPROVAL` (40–69) | `AUTO_ISOLATE` (≥70) | `EVALUATE` (domain-specific, e.g. S3 exfil)  
+5. **Policy gate:** `IGNORE` (<40) | `REQUIRE_APPROVAL` (40–69) | `AUTO_ISOLATE` (≥70) | `EVALUATE` (S3 preview)
    Bands + anomaly boost are defined in **`config/soar_policy.ncl`** (Nickel), exported to `config/soar_policy.json`, and loaded by `ScoringEngine` at runtime. Sync check: `python scripts/check_ncl_export.py` (CI installs Nickel).
 6. **Audit:** `AuditLogger` records every phase
 
@@ -198,6 +198,17 @@ This will launch an interactive menu allowing you to:
 - **Incident Correlator** requires an actor or resource match within five minutes. Shared IP alone cannot connect two incidents. Campaign members must match the seed directly.
 - The in-memory index retains at most 10,000 events for one hour per warm instance. For durable queries, set `CORRELATION_TABLE` to a dedicated DynamoDB table with string partition key `entity`, string sort key `iid` and numeric TTL `expires_at`. Grant PutItem and Query. Provision separately from the approval store. Active rows include identities and IPs. Restrict access and monitor query volume per entity.
 
+### Security changes before deployment
+
+Review the Terraform plan before upgrading. The following defaults change what the responder can do. Do not reuse existing state for another environment. Protect state, plan files, audit archives and approval records as sensitive data.
+
+- The lab Lambda can change the lab instance and snapshot its root volume. Inbound access is closed, the target has no public address and IMDSv2 is required. Managed enterprise instances must have the `SOARManaged=true` tag for containment.
+- The root module grants no user or bucket changes by default. Set `response_iam_users` to exact IAM user paths and `response_buckets` to explicit local bucket names. S3 reads require analyst approval before blocking a principal or changing retention. A dry run cannot authorize changes.
+- The IAM playbook disables access keys and leaves session revocation and policy edits to an analyst. The execution role cannot write arbitrary inline IAM policies. Confirm partial failures in the audit log. Cross-account response no longer grants termination, deletion or deployment permissions.
+- Supply `worker_digest` as `sha256:` followed by 64 lowercase hex digits for dev and prod. Confirm the registry and digest with your release owner. Each integration reads only its named SSM parameters. The responder reads `/soar/slack/webhook_url`. SecureString values supplied through Terraform may still exist in state.
+- Mock intelligence defaults to off. Simulated scores require approval. Internal IP addresses stay local. A misspelled approval backend fails at startup. Configure durable storage explicitly in production.
+- The CI workflow scans Git history with Gitleaks and audits Python requirements without CVE exclusions. Checkov remains advisory. Provider lock files and action commit pins are reviewed inputs. The release build has read access. Only the publish job receives repository write access. Release tags follow `vMAJOR.MINOR.PATCH` with an optional suffix.
+
 ### Approval and scoring safeguards
 
 The 40/70 bands are provisional. CRITICAL findings and maximum severity always require analyst approval, even at 30 or 100 points. Configure comma-separated exact matches in `PROTECTED_RESOURCES` and `HIGH_IMPACT_ACTIONS` to require review before dispatch, including storage evaluation. Both lists default to empty. They refer to the normalized resource and incoming action. Review each playbook's downstream operations separately.
@@ -219,7 +230,7 @@ The first 80% fit a detector at initialization. The last 20% calibrate a 5% uppe
 - **Containment hierarchy**: Function > Process > Permissions > Network
 
 ### Audit Trail & Compliance
-- **Immutable audit logging** for all SOAR actions (containment, scoring, approvals)
+- **Application audit logging** for all SOAR actions (containment, scoring, approvals)
 - **CloudWatch Logs** integration for real-time audit streaming
 - **S3 archival** for long-term audit retention and compliance
 - **Filterable audit queries** by resource, action type, or time range
@@ -284,8 +295,8 @@ aws ssm put-parameter --name "/soar/slack/webhook_url" --value "YOUR_WEBHOOK_URL
 | Threat Type | Detection | Playbook | Notes |
 |-------------|-----------|----------|-------|
 | EC2 Ransomware/Compromise | GuardDuty | EC2ContainmentPlaybook | Scoring + optional approval |
-| S3 Exfiltration | CloudTrail | S3ExfiltrationPlaybook | `EVALUATE` decision path |
-| IAM Compromise | CloudTrail | IAMCompromisePlaybook | Key revoke, DenyAll |
+| S3 Exfiltration | CloudTrail | S3ExfiltrationPlaybook | Analyst approval before bucket changes |
+| IAM Compromise | CloudTrail | IAMCompromisePlaybook | Key deactivation and manual session review |
 | EKS Pod Compromise | GuardDuty | EKSPodIsolationPlaybook | Pod eviction |
 | RDS Abuse | CloudTrail | RDSCompromisePlaybook | Forensic snapshot |
 | API / WAF abuse | WAF / API GW | APIGatewayAbusePlaybook | Rate / block patterns |
@@ -336,13 +347,13 @@ aws ssm put-parameter --name "/soar/siem/api_key" --value "KEY" --type "SecureSt
 
 Since this platform is built entirely on native Serverless architecture, the cost is heavily optimized and strictly **pay-as-you-go**. There is virtually zero idle cost.
 
-### Estimated Monthly Cost (Low/Moderate Traffic): `~$5 - $15 / month`
-- **AWS GuardDuty:** Priced per GB of VPC Flow Logs / CloudTrail events analyzed. For a small/medium environment, this is usually under **$5-10/month**.
-- **AWS Lambda:** 1 Million free requests/month. Hot path is one invocation per incident (**$0** at lab scale).
-- **AWS Step Functions:** Only if legacy Terraform modules are enabled — **not** the application spine (**$0** when unused).
-- **AWS SQS / EventBridge:** Both offer massive free tiers (1+ Million events). Usage for this platform is negligible (**$0**).
-- **AWS ECS Fargate:** Billed per second of compute for forensics tasks. Since tasks only spin up during an incident and run for ~5-15 mins, cost is extremely low (**< $2/month**).
-- **Threat Intel (VirusTotal/AbuseIPDB):** Free Community API keys limit queries to ~500-1000/day. More than enough for SOAR alerts (**$0**).
+### Estimated Monthly Cost (Low/Moderate Traffic): `~5 - 15 / month`
+- **AWS GuardDuty:** Priced per GB of VPC Flow Logs / CloudTrail events analyzed. For a small/medium environment, this is usually under **5-10/month**.
+- **AWS Lambda:** 1 Million free requests/month. Hot path is one invocation per incident (**0** at lab scale).
+- **AWS Step Functions:** Only if legacy Terraform modules are enabled — **not** the application spine (**0** when unused).
+- **AWS SQS / EventBridge:** Both offer massive free tiers (1+ Million events). Usage for this platform is negligible (**0**).
+- **AWS ECS Fargate:** Billed per second of compute for forensics tasks. Since tasks only spin up during an incident and run for ~5-15 mins, cost is extremely low (**< 2/month**).
+- **Threat Intel (VirusTotal/AbuseIPDB):** Free Community API keys limit queries to ~500-1000/day. More than enough for SOAR alerts (**0**).
 
 *Note: Enabling Multi-Account organizational trails or operating in a high-attack-volume environment will scale costs up proportionally to log volume.*
 

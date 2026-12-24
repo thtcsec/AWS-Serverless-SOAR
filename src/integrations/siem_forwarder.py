@@ -3,7 +3,6 @@ Advanced SOAR - SIEM Integration
 Forwards incident data to SIEM systems (Splunk, Chronicle, Elastic)
 """
 
-import json
 import logging
 import os
 from datetime import UTC, datetime
@@ -39,7 +38,7 @@ class SIEMForwarder:
                 "api_key": api_key_response["Parameter"]["Value"],
             }
         except ClientError as e:
-            logger.error(f"Failed to retrieve SIEM configuration: {str(e)}")
+            logger.error(f"Failed to retrieve SIEM configuration: {type(e).__name__}")
             raise
 
     def forward_incident_data(self, incident_data):
@@ -75,8 +74,8 @@ class SIEMForwarder:
             }
 
         except Exception as e:
-            logger.error(f"Failed to forward incident data to SIEM: {str(e)}")
-            return {"forwarded": False, "error": str(e), "timestamp": datetime.now(UTC).isoformat()}
+            logger.error(f"Failed to forward incident data to SIEM: {type(e).__name__}")
+            return {"forwarded": False, "error": type(e).__name__, "timestamp": datetime.now(UTC).isoformat()}
 
     def _transform_incident_for_siem(self, incident_data):
         """Transform incident data into SIEM-compatible format"""
@@ -160,15 +159,19 @@ class SIEMForwarder:
                 "event": event,
             }
 
-            response = requests.post(url, json=splunk_event, headers=headers, timeout=30)
+            if not url.startswith("https://"):
+                raise ValueError("Integration requires HTTPS")
+            response = requests.post(url, json=splunk_event, headers=headers, timeout=30, allow_redirects=False)
 
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
 
             return {"status_code": response.status_code, "response_text": response.text}
 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to send event to Splunk: {str(e)}")
-            raise
+            logger.error(f"Failed to send event to Splunk: {type(e).__name__}")
+            raise RuntimeError("Integration request failed") from None
 
     def _send_to_chronicle(self, event):
         """Send event to Google Chronicle"""
@@ -205,15 +208,19 @@ class SIEMForwarder:
                 ]
             }
 
-            response = requests.post(url, json=chronicle_event, headers=headers, timeout=30)
+            if not url.startswith("https://"):
+                raise ValueError("Integration requires HTTPS")
+            response = requests.post(url, json=chronicle_event, headers=headers, timeout=30, allow_redirects=False)
 
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
 
             return {"status_code": response.status_code, "response_text": response.text}
 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to send event to Chronicle: {str(e)}")
-            raise
+            logger.error(f"Failed to send event to Chronicle: {type(e).__name__}")
+            raise RuntimeError("Integration request failed") from None
 
     def _send_to_elastic(self, event):
         """Send event to Elastic SIEM"""
@@ -264,8 +271,12 @@ class SIEMForwarder:
             if event.get("guardduty_finding"):
                 ecs_event["aws"] = {"guardduty": {"finding": event["guardduty_finding"]}}
 
-            response = requests.post(url, json=ecs_event, headers=headers, timeout=30)
+            if not url.startswith("https://"):
+                raise ValueError("Integration requires HTTPS")
+            response = requests.post(url, json=ecs_event, headers=headers, timeout=30, allow_redirects=False)
 
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
 
             return {
@@ -275,8 +286,8 @@ class SIEMForwarder:
             }
 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to send event to Elastic: {str(e)}")
-            raise
+            logger.error(f"Failed to send event to Elastic: {type(e).__name__}")
+            raise RuntimeError("Integration request failed") from None
 
     def forward_batch_events(self, events):
         """
@@ -303,7 +314,7 @@ class SIEMForwarder:
                         errors.append(result.get("error", "Unknown error"))
                 except Exception as e:
                     failed_forwards += 1
-                    errors.append(str(e))
+                    errors.append(type(e).__name__)
 
             return {
                 "batch_completed": True,
@@ -315,10 +326,10 @@ class SIEMForwarder:
             }
 
         except Exception as e:
-            logger.error(f"Failed to forward batch events: {str(e)}")
+            logger.error(f"Failed to forward batch events: {type(e).__name__}")
             return {
                 "batch_completed": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -354,7 +365,7 @@ class SIEMForwarder:
             return {
                 "connection_test": "failed",
                 "siem_type": self.siem_type,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -372,7 +383,7 @@ def lambda_handler(event, context):
     }
     """
     try:
-        logger.info(f"Processing SIEM operation: {json.dumps(event)}")
+        logger.info("Processing SIEM operation")
 
         operation = event.get("operation")
         data = event.get("data", {})
@@ -399,5 +410,5 @@ def lambda_handler(event, context):
         return result
 
     except Exception as e:
-        logger.error(f"Error in SIEM forwarder: {str(e)}")
+        logger.error(f"Error in SIEM forwarder: {type(e).__name__}")
         raise e

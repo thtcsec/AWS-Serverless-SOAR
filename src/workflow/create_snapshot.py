@@ -3,7 +3,6 @@ Enterprise SOAR - Forensic Snapshot Lambda
 Creates EBS snapshots for forensic analysis
 """
 
-import json
 import time
 from datetime import UTC, datetime
 
@@ -18,7 +17,7 @@ def lambda_handler(event, context):
     Output: Event with snapshot information
     """
     try:
-        print(f"Starting forensic snapshot for event: {json.dumps(event)}")
+        print("Starting forensic snapshot")
 
         # Extract instance information
         instance_id = event.get("isolation_result", {}).get("instance_id")

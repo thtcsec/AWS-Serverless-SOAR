@@ -9,6 +9,11 @@ DIST="$ROOT/dist"
 BUILD="$DIST/lambda_build"
 ZIP_NAME="soar-lambda-v${VERSION}.zip"
 
+[[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9.+-]*$ ]] || exit 2
+if find "$ROOT/src" \( -type l -o -name '.env*' -o -name '*.key' -o -name '*.pem' -o -name '*.p12' -o -name '*.tfstate*' \) -print -quit | grep -q .; then
+  echo "Unsafe source file in release input" >&2
+  exit 1
+fi
 rm -rf "$DIST"
 mkdir -p "$BUILD"
 
@@ -18,8 +23,7 @@ python -m pip install -r "$ROOT/src/requirements.txt" -t "$BUILD" \
   --implementation cp \
   --python-version 3.12 \
   --only-binary=:all: \
-  --upgrade \
-  || python -m pip install -r "$ROOT/src/requirements.txt" -t "$BUILD" --upgrade
+  --upgrade
 
 echo "==> Copying src/"
 cp -a "$ROOT/src" "$BUILD/src"

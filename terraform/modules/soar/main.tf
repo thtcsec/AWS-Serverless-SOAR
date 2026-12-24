@@ -83,20 +83,11 @@ resource "aws_iam_policy" "step_function_policy" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "lambda:InvokeFunction",
-          "ecs:RunTask",
-          "logs:CreateLogGroup",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents",
-          "sns:Publish"
-        ]
-        Resource = "*"
-      }
-    ]
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "lambda:InvokeFunction"
+      Resource = [for fn in ["detect-severity", "isolate-instance", "create-snapshot", "terminate-instance"] : "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${var.environment}-soar-${fn}"]
+    }]
   })
 }
 
@@ -207,7 +198,7 @@ resource "aws_ecs_task_definition" "isolation_worker" {
   container_definitions = jsonencode([
     {
       name  = "isolation-worker"
-      image = "${var.container_registry}/soar-isolation-worker:latest"
+      image = "${var.container_registry}/soar-isolation-worker@${var.worker_digest}"
 
       environment = [
         {
@@ -332,25 +323,17 @@ resource "aws_iam_policy" "ecs_task_policy" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "ec2:DescribeInstances",
-          "ec2:DescribeNetworkInterfaces",
-          "ec2:DescribeSecurityGroups",
-          "ec2:ModifyInstanceAttribute",
-          "ec2:CreateSnapshot",
-          "ec2:DeleteSnapshot",
-          "ec2:TerminateInstances",
-          "logs:CreateLogGroup",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents",
-          "sns:Publish"
-        ]
-        Resource = "*"
-      }
-    ]
+    Statement = [{
+      Effect    = "Allow"
+      Action    = ["ec2:DescribeInstances", "ec2:DescribeNetworkInterfaces", "ec2:DescribeSecurityGroups"]
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } }
+      }, {
+      Effect    = "Allow"
+      Action    = "ec2:ModifyInstanceAttribute"
+      Resource  = "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/*"
+      Condition = { StringEquals = { "ec2:ResourceTag/SOARManaged" = "true" } }
+    }]
   })
 }
 

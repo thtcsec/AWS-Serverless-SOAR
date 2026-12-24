@@ -181,7 +181,8 @@ resource "aws_security_group" "isolation_sg" {
   description = "Zero ingress/egress security group for incident isolation"
   vpc_id      = aws_vpc.soar_vpc.id
 
-  # No ingress or egress rules - blocks all traffic
+  ingress = []
+  egress  = []
 
   tags = merge(
     var.tags,
@@ -198,13 +199,7 @@ resource "aws_security_group" "worker_sg" {
   description = "Security group for SOAR container workers"
   vpc_id      = aws_vpc.soar_vpc.id
 
-  ingress {
-    description = "Allow traffic from VPC"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = [var.vpc_cidr]
-  }
+  ingress = []
 
   egress {
     description = "Allow all outbound traffic"
@@ -229,13 +224,7 @@ resource "aws_security_group" "vulnerable_sg" {
   description = "Intentionally permissive SG for testing detection"
   vpc_id      = aws_vpc.soar_vpc.id
 
-  ingress {
-    description = "Allow all inbound traffic for testing"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  ingress = []
 
   egress {
     description = "Allow all outbound traffic"

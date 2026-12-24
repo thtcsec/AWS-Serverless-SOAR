@@ -10,6 +10,8 @@ Containment Hierarchy: Function > Process > Permissions > Network
 from __future__ import annotations
 
 import logging
+import re
+import shlex
 import time
 from typing import Any
 
@@ -47,23 +49,32 @@ class ProcessContainment:
 
     def kill_process(self, instance_id: str, pid: str) -> bool:
         """Kill a specific process by PID on the target instance."""
+        if not re.fullmatch(r"[1-9][0-9]{0,6}", pid) or int(pid) < 2:
+            return False
         command = f"kill -9 {pid} && echo 'KILLED' || echo 'FAILED'"
         output = self._run_command(instance_id, command)
         return output is not None and "KILLED" in output
 
     def kill_by_name(self, instance_id: str, process_name: str) -> bool:
         """Kill all processes matching a name (e.g. 'xmrig', 'cryptominer')."""
-        safe_name = process_name.replace("'", "")
-        command = f"pkill -9 -f '{safe_name}' && echo 'KILLED' || echo 'NO_MATCH'"
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}", process_name):
+            return False
+        pattern = shlex.quote(process_name.replace(".", "[.]"))
+        command = f"pkill -9 -x -- {pattern} && echo 'KILLED' || echo 'NO_MATCH'"
         output = self._run_command(instance_id, command)
         return output is not None and "KILLED" in output
 
     def quarantine_file(self, instance_id: str, file_path: str) -> bool:
         """Move a suspicious file to a quarantine directory."""
+        if not re.fullmatch(r"/(?:tmp|var/tmp)/[a-zA-Z0-9_][a-zA-Z0-9_.-]*", file_path):
+            return False
+        path = shlex.quote(file_path)
         commands = [
-            "mkdir -p /var/quarantine",
-            f"chmod 000 '{file_path}'",
-            f"mv '{file_path}' /var/quarantine/",
+            f"test -f {path}",
+            f"test ! -L {path}",
+            "install -d -m 700 /var/quarantine",
+            f'target=$(mktemp -d /var/quarantine/item.XXXXXXXX) && mv -- {path} "$target/file"',
+            'test ! -L "$target/file" && chmod 000 "$target/file"',
         ]
         command = " && ".join(commands) + " && echo 'QUARANTINED'"
         output = self._run_command(instance_id, command)

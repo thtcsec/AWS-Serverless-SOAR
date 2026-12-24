@@ -96,13 +96,18 @@ class PolicyEngine:
 
         return self._score_with_anomaly(incident, intel_report, base_risk)
 
+    @staticmethod
+    def _preview(incident: UnifiedIncident) -> bool:
+        opts = incident.pipeline_options
+        return bool(opts.get("dry_run") or opts.get("preview_only") or opts.get("execution_mode") == "dry_run")
+
     def _evaluate_s3(self, incident: UnifiedIncident) -> dict[str, Any]:
         result = {
             "risk_score": 0.0,
-            "decision": "EVALUATE",
-            "decision_rationale": "S3 read event — delegated to S3Exfiltration playbook.",
+            "decision": "EVALUATE" if self._preview(incident) else "REQUIRE_APPROVAL",
+            "decision_rationale": "A read alone cannot authorize bucket policy or retention changes.",
             "recommended_action": "evaluate_exfiltration_patterns",
-            "summary": "Pipeline delegated evaluation to S3 playbook.",
+            "summary": "Review S3 activity before blocking the principal or changing retention.",
             "breakdown": {},
             "anomaly_score": 0.0,
         }
@@ -145,6 +150,8 @@ class PolicyEngine:
 
     @staticmethod
     def _review_reason(incident: UnifiedIncident) -> str:
+        if os.getenv("LAB_MOCK_INTEL", "").lower() in {"1", "true", "yes"}:
+            return "simulated intelligence"
         if incident.severity.strip().upper() == "CRITICAL":
             return "critical finding"
         for field, name in (("resource", "PROTECTED_RESOURCES"), ("action", "HIGH_IMPACT_ACTIONS")):

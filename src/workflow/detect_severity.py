@@ -3,7 +3,6 @@ Enterprise SOAR - Severity Detection Lambda
 Analyzes GuardDuty findings to determine incident severity
 """
 
-import json
 from datetime import UTC, datetime
 
 
@@ -15,7 +14,7 @@ def lambda_handler(event, context):
     Output: Enhanced finding with severity classification
     """
     try:
-        print(f"Processing severity detection for event: {json.dumps(event)}")
+        print("Processing severity detection")
 
         # Extract finding details
         finding = event.get("detail", {})

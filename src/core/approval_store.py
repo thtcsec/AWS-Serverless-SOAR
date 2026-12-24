@@ -222,12 +222,15 @@ def get_approval_store() -> ApprovalStore:
     if backend == "dynamodb":
         table = os.environ.get("APPROVAL_TABLE", "")
         if not table:
-            logger.warning("APPROVAL_STORE=dynamodb but APPROVAL_TABLE unset — falling back to memory")
-            return MemoryApprovalStore()
+            raise ValueError("APPROVAL_TABLE is required for DynamoDB approval storage")
         return DynamoApprovalStore(table)
     if backend == "firestore":
         collection = os.environ.get("APPROVAL_FIRESTORE_COLLECTION", "soar_pending_approvals")
+        if not collection.strip():
+            raise ValueError("Approval collection cannot be empty")
         return FirestoreApprovalStore(collection)
+    if backend != "memory":
+        raise ValueError("Unsupported approval backend")
     return MemoryApprovalStore()
 
 

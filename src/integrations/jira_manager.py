@@ -3,7 +3,6 @@ Advanced SOAR - Jira Integration
 Creates and manages Jira tickets for incident response
 """
 
-import json
 import logging
 import os
 from datetime import UTC, datetime
@@ -41,7 +40,7 @@ class JiraManager:
                 "api_token": token_response["Parameter"]["Value"],
             }
         except ClientError as e:
-            logger.error(f"Failed to retrieve Jira configuration: {str(e)}")
+            logger.error(f"Failed to retrieve Jira configuration: {type(e).__name__}")
             raise
 
     def create_incident_ticket(self, incident_data):
@@ -116,10 +115,10 @@ class JiraManager:
             return result
 
         except Exception as e:
-            logger.error(f"Failed to create Jira ticket: {str(e)}")
+            logger.error(f"Failed to create Jira ticket: {type(e).__name__}")
             return {
                 "ticket_created": False,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -161,11 +160,11 @@ class JiraManager:
             return result
 
         except Exception as e:
-            logger.error(f"Failed to update Jira ticket {ticket_key}: {str(e)}")
+            logger.error(f"Failed to update Jira ticket {ticket_key}: {type(e).__name__}")
             return {
                 "ticket_updated": False,
                 "ticket_key": ticket_key,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -196,11 +195,11 @@ class JiraManager:
             return result
 
         except Exception as e:
-            logger.error(f"Failed to add comment to Jira ticket {ticket_key}: {str(e)}")
+            logger.error(f"Failed to add comment to Jira ticket {ticket_key}: {type(e).__name__}")
             return {
                 "comment_added": False,
                 "ticket_key": ticket_key,
-                "error": str(e),
+                "error": type(e).__name__,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
 
@@ -258,8 +257,8 @@ class JiraManager:
                 description += f"  * {snap.get('snapshot_id', 'Unknown')} ({snap.get('device_name', 'Unknown')})\n"
 
         description += f"""
-## Original Finding Details
-{json.dumps(incident_data.get("original_finding", {}), indent=2)}
+## Source finding ID
+{incident_data.get("original_finding", {}).get("id", "See restricted audit log")}
 
 ## Automated Response
 This ticket was automatically created by the SOAR (Security Orchestration, Automation and Response) platform.
@@ -283,7 +282,7 @@ This ticket was automatically created by the SOAR (Security Orchestration, Autom
             logger.info(f"Would add attachments to Jira ticket {ticket_key}")
 
         except Exception as e:
-            logger.warning(f"Failed to add attachments to Jira ticket {ticket_key}: {str(e)}")
+            logger.warning(f"Failed to add attachments to Jira ticket {ticket_key}: {type(e).__name__}")
 
     def _add_watcher(self, ticket_key, watcher_email):
         """Add watcher to the ticket"""
@@ -294,7 +293,7 @@ This ticket was automatically created by the SOAR (Security Orchestration, Autom
             logger.info(f"Added watcher {watcher_email} to ticket {ticket_key}")
 
         except Exception as e:
-            logger.warning(f"Failed to add watcher {watcher_email} to ticket {ticket_key}: {str(e)}")
+            logger.warning(f"Failed to add watcher {watcher_email} to ticket {ticket_key}: {type(e).__name__}")
 
     def _get_transition_id(self, ticket_key, target_status):
         """Get transition ID for a given status"""
@@ -310,7 +309,7 @@ This ticket was automatically created by the SOAR (Security Orchestration, Autom
             return None
 
         except Exception as e:
-            logger.error(f"Failed to get transitions for ticket {ticket_key}: {str(e)}")
+            logger.error(f"Failed to get transitions for ticket {ticket_key}: {type(e).__name__}")
             return None
 
     def _make_jira_request(self, method, endpoint, data=None):
@@ -320,8 +319,14 @@ This ticket was automatically created by the SOAR (Security Orchestration, Autom
             auth = HTTPBasicAuth(self.jira_config["username"], self.jira_config["api_token"])
             headers = {"Content-Type": "application/json", "Accept": "application/json"}
 
-            response = requests.request(method=method, url=url, json=data, auth=auth, headers=headers, timeout=30)
+            if not url.startswith("https://"):
+                raise ValueError("Integration requires HTTPS")
+            response = requests.request(
+                method=method, url=url, json=data, auth=auth, headers=headers, timeout=30, allow_redirects=False
+            )
 
+            if 300 <= response.status_code < 400:
+                raise requests.exceptions.RequestException("Unexpected integration redirect")
             response.raise_for_status()
 
             if response.text:
@@ -330,8 +335,8 @@ This ticket was automatically created by the SOAR (Security Orchestration, Autom
                 return {}
 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Jira API request failed: {str(e)}")
-            raise
+            logger.error(f"Jira API request failed: {type(e).__name__}")
+            raise RuntimeError("Integration request failed") from None
 
 
 def lambda_handler(event, context):
@@ -348,7 +353,7 @@ def lambda_handler(event, context):
     }
     """
     try:
-        logger.info(f"Processing Jira operation: {json.dumps(event)}")
+        logger.info("Processing Jira operation")
 
         operation = event.get("operation")
         ticket_key = event.get("ticket_key")
@@ -380,5 +385,5 @@ def lambda_handler(event, context):
         return result
 
     except Exception as e:
-        logger.error(f"Error in Jira manager: {str(e)}")
+        logger.error(f"Error in Jira manager: {type(e).__name__}")
         raise e

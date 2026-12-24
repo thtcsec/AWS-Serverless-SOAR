@@ -17,6 +17,12 @@ terraform {
 
 # Main SOAR execution role with cross-account access
 resource "aws_iam_role" "soar_central_role" {
+  lifecycle {
+    precondition {
+      condition     = !(var.enable_dev_account_access || var.enable_staging_account_access || var.enable_prod_account_access) || length(trimspace(var.cross_account_external_id)) >= 2
+      error_message = "Set a nonempty cross-account external ID before enabling remote accounts."
+    }
+  }
   name        = "${var.environment}-soar-central-execution-role"
   description = "Central SOAR role with cross-account incident response capabilities"
 
@@ -60,7 +66,7 @@ resource "aws_iam_role" "soar_cross_account_responder" {
         Effect = "Allow"
         Principal = {
           AWS = [
-            "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.environment}-soar-central-execution-role"
+            aws_iam_role.soar_central_role.arn
           ]
         }
         Condition = {
@@ -93,116 +99,15 @@ resource "aws_iam_policy" "soar_central_policy" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          # Cross-account STS operations
-          "sts:AssumeRole",
-          "sts:GetCallerIdentity"
-        ]
-        Resource = [
-          "arn:aws:iam::*:role/*-soar-cross-account-responder"
-        ]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # EventBridge operations
-          "events:PutRule",
-          "events:PutTargets",
-          "events:DeleteRule",
-          "events:RemoveTargets",
-          "events:DescribeRule"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # SQS operations
-          "sqs:CreateQueue",
-          "sqs:DeleteQueue",
-          "sqs:GetQueueAttributes",
-          "sqs:SetQueueAttributes",
-          "sqs:ReceiveMessage",
-          "sqs:DeleteMessage",
-          "sqs:SendMessage"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # Step Functions operations
-          "states:CreateStateMachine",
-          "states:DeleteStateMachine",
-          "states:DescribeStateMachine",
-          "states:StartExecution",
-          "states:StopExecution",
-          "states:GetExecutionHistory"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # Lambda operations
-          "lambda:CreateFunction",
-          "lambda:UpdateFunctionCode",
-          "lambda:InvokeFunction",
-          "lambda:DeleteFunction",
-          "lambda:GetFunction"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # ECS operations
-          "ecs:CreateCluster",
-          "ecs:RegisterTaskDefinition",
-          "ecs:CreateService",
-          "ecs:UpdateService",
-          "ecs:RunTask"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # SNS operations
-          "sns:CreateTopic",
-          "sns:DeleteTopic",
-          "sns:Publish",
-          "sns:Subscribe"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # Logging and monitoring
-          "logs:CreateLogGroup",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents",
-          "cloudwatch:PutMetricData",
-          "cloudwatch:CreateAlarm"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # GuardDuty operations
-          "guardduty:CreateDetector",
-          "guardduty:UpdateDetector",
-          "guardduty:GetFindings",
-          "guardduty:ListFindings"
-        ]
-        Resource = "*"
-      }
-    ]
+    Statement = [{
+      Effect = "Allow"
+      Action = "sts:AssumeRole"
+      Resource = concat([aws_iam_role.soar_cross_account_responder.arn], [
+        for account in compact([var.enable_dev_account_access ? var.dev_account_id : "", var.enable_staging_account_access ? var.staging_account_id : "", var.enable_prod_account_access ? var.prod_account_id : ""]) :
+        "arn:aws:iam::${account}:role/${var.environment}-soar-cross-account-responder"
+      ])
+      Condition = { StringEquals = { "sts:ExternalId" = var.cross_account_external_id } }
+    }]
   })
 }
 
@@ -213,92 +118,17 @@ resource "aws_iam_policy" "soar_cross_account_policy" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          # EC2 operations for incident response
-          "ec2:DescribeInstances",
-          "ec2:DescribeImages",
-          "ec2:DescribeSnapshots",
-          "ec2:DescribeVolumes",
-          "ec2:DescribeSecurityGroups",
-          "ec2:DescribeNetworkInterfaces",
-          "ec2:ModifyInstanceAttribute",
-          "ec2:CreateSnapshot",
-          "ec2:DeleteSnapshot",
-          "ec2:TerminateInstances",
-          "ec2:StopInstances",
-          "ec2:StartInstances"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # IAM operations for credential management
-          "iam:ListUsers",
-          "iam:ListAccessKeys",
-          "iam:ListAttachedUserPolicies",
-          "iam:ListAttachedRolePolicies",
-          "iam:DeleteAccessKey",
-          "iam:UpdateAccessKey",
-          "iam:DetachUserPolicy",
-          "iam:DetachRolePolicy"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # S3 operations for data protection
-          "s3:ListBucket",
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject",
-          "s3:GetBucketPolicy",
-          "s3:PutBucketPolicy",
-          "s3:PutBucketVersioning",
-          "s3:PutBucketLogging"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # CloudTrail operations
-          "cloudtrail:DescribeTrails",
-          "cloudtrail:GetTrailStatus",
-          "cloudtrail:LookupEvents"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # VPC operations for network isolation
-          "ec2:DescribeVpcs",
-          "ec2:DescribeSubnets",
-          "ec2:DescribeRouteTables",
-          "ec2:DescribeNetworkAcls",
-          "ec2:RevokeSecurityGroupIngress",
-          "ec2:RevokeSecurityGroupEgress",
-          "ec2:AuthorizeSecurityGroupIngress",
-          "ec2:AuthorizeSecurityGroupEgress"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          # Logging operations
-          "logs:CreateLogGroup",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents"
-        ]
-        Resource = "arn:aws:logs:*:*:*"
-      }
-    ]
+    Statement = [{
+      Effect    = "Allow"
+      Action    = ["ec2:DescribeInstances", "ec2:DescribeVolumes", "ec2:DescribeSecurityGroups", "ec2:DescribeSnapshots"]
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:RequestedRegion" = data.aws_region.current.name } }
+      }, {
+      Effect    = "Allow"
+      Action    = ["ec2:ModifyInstanceAttribute", "ec2:StopInstances"]
+      Resource  = "arn:aws:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:instance/*"
+      Condition = { StringEquals = { "ec2:ResourceTag/SOARManaged" = "true" } }
+    }]
   })
 }
 
@@ -331,7 +161,7 @@ resource "aws_iam_role" "dev_account_access" {
         Action = "sts:AssumeRole"
         Effect = "Allow"
         Principal = {
-          AWS = "arn:aws:iam::${var.dev_account_id}:root"
+          AWS = "arn:aws:iam::${var.dev_account_id}:role/${var.environment}-soar-central-execution-role"
         }
         Condition = {
           StringEquals = {
@@ -364,7 +194,7 @@ resource "aws_iam_role" "staging_account_access" {
         Action = "sts:AssumeRole"
         Effect = "Allow"
         Principal = {
-          AWS = "arn:aws:iam::${var.staging_account_id}:root"
+          AWS = "arn:aws:iam::${var.staging_account_id}:role/${var.environment}-soar-central-execution-role"
         }
         Condition = {
           StringEquals = {
@@ -397,7 +227,7 @@ resource "aws_iam_role" "prod_account_access" {
         Action = "sts:AssumeRole"
         Effect = "Allow"
         Principal = {
-          AWS = "arn:aws:iam::${var.prod_account_id}:root"
+          AWS = "arn:aws:iam::${var.prod_account_id}:role/${var.environment}-soar-central-execution-role"
         }
         Condition = {
           StringEquals = {

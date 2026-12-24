@@ -561,7 +561,7 @@ def lambda_handler(event, context):
     }
     """
     try:
-        logger.info(f"Processing cross-account operation: {json.dumps(event)}")
+        logger.info("Processing cross-account operation")
 
         operation = event.get("operation")
         account_name = event.get("account_name")

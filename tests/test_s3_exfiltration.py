@@ -63,7 +63,13 @@ class TestS3ExfiltrationExecute:
         pb.s3.get_bucket_policy.return_value = {"Policy": '{"Version": "2012-10-17", "Statement": []}'}
 
         event = make_s3_cloudtrail_event("GetObject", "target-bucket", "arn:aws:iam::123456789012:user/attacker")
-        result = pb.execute(event)
+        from tests.conftest import build_incident
+
+        assert pb.execute(event) is False
+        pb.s3.put_bucket_policy.assert_not_called()
+        incident = build_incident(event, decision="AUTO_ISOLATE")
+        incident.pipeline_options["approved_by"] = "analyst"
+        result = pb.execute(incident)
 
         assert result is True
         pb.s3.put_bucket_policy.assert_called_once()

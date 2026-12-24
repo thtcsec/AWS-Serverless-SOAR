@@ -88,14 +88,7 @@ class TestIAMCompromiseExecute:
         pb.iam.update_access_key.assert_called_once_with(
             UserName="compromised-user", AccessKeyId="AKIA1234", Status="Inactive"
         )
-        pb.iam.put_user_policy.assert_called_once()
-        args, kwargs = pb.iam.put_user_policy.call_args
-        assert kwargs["UserName"] == "compromised-user"
-        assert kwargs["PolicyName"] == "SOAR_Auto_Deny_All"
-        import json
-
-        policy_doc = json.loads(kwargs["PolicyDocument"])
-        assert policy_doc["Statement"][0]["Effect"] == "Deny"
+        pb.iam.put_user_policy.assert_not_called()
         mock_slack.assert_called_once()
 
     @patch("src.playbooks.iam_compromise.IAMCompromisePlaybook._notify_slack")

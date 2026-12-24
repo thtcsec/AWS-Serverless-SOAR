@@ -1,5 +1,6 @@
 from typing import Any
 
+from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
 from src.clients.aws import AWSClientFacade
@@ -44,6 +45,9 @@ class S3ExfiltrationPlaybook(Playbook):
                 if is_dry_run(incident):
                     return self._build_preview(bucket_name, user_arn, event_name)
 
+                if incident.decision != "AUTO_ISOLATE" or not incident.pipeline_options.get("approved_by"):
+                    return False
+
                 logger.warning(f"S3 Exfiltration detected on bucket {bucket_name} by user {user_arn}")
                 emit_metric("FindingsProcessed", 1.0, "Count", {"Playbook": "S3Exfiltration"})
 
@@ -72,7 +76,9 @@ class S3ExfiltrationPlaybook(Playbook):
             try:
                 response = self.s3.get_bucket_policy(Bucket=bucket_name)
                 policy = json.loads(response["Policy"])
-            except self.s3.exceptions.ClientError:
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") != "NoSuchBucketPolicy":
+                    raise
                 policy = {"Version": "2012-10-17", "Statement": []}
 
             if "Statement" in policy:
@@ -83,7 +89,8 @@ class S3ExfiltrationPlaybook(Playbook):
             self.s3.put_bucket_policy(Bucket=bucket_name, Policy=json.dumps(policy))
             logger.info("S3 Bucket Policy updated to block user.")
         except Exception as e:
-            logger.error(f"Failed to apply bucket policy: {str(e)}")
+            logger.error("Bucket policy update failed (%s)", type(e).__name__)
+            raise
 
     def _enable_s3_protection(self, bucket_name: str) -> None:
         try:
@@ -100,7 +107,8 @@ class S3ExfiltrationPlaybook(Playbook):
             except self.s3.exceptions.ClientError as e:
                 logger.warning(f"Could not enable object lock: {str(e)}")
         except Exception as e:
-            logger.error(f"Failed to enable S3 protection: {str(e)}")
+            logger.error("S3 protection failed (%s)", type(e).__name__)
+            raise
 
     @staticmethod
     def _build_preview(bucket_name: str, user_arn: str, event_name: str) -> dict[str, Any]:

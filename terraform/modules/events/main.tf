@@ -443,7 +443,7 @@ resource "aws_iam_policy" "queue_processor_policy" {
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = "arn:aws:logs:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:log-group:/aws/lambda/${var.environment}-soar-queue-processor:*"
       }
     ]
   })
@@ -526,3 +526,7 @@ resource "aws_cloudwatch_log_group" "queue_processor_logs" {
     }
   )
 }
+
+
+data "aws_caller_identity" "scope" {}
+data "aws_region" "scope" {}

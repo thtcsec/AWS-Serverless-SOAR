@@ -12,7 +12,6 @@ coverage.xml
 *.tfstate
 *.tfstate.*
 .terraform/
-.terraform.lock.hcl
 **/.terraform/*
 terraform/backend.generated.hcl
 terraform/.lambda_build/
@@ -28,3 +27,19 @@ dist/
 audit.log
 terraform/out-*.json
 terraform/test-event*.json
+
+# Local credentials, provider plans, and lab responses
+.env.*
+!.env.example
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.pem
+*.p12
+*.pfx
+*.key
+credentials*.json
+service-account*.json
+service_account*.json
+*firebase-adminsdk*.json
+**/out-*.json

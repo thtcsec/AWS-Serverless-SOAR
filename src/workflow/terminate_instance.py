@@ -3,7 +3,6 @@ Enterprise SOAR - Instance Termination Lambda
 Terminates compromised instances after human approval
 """
 
-import json
 import time
 from datetime import UTC, datetime
 
@@ -19,7 +18,7 @@ def lambda_handler(event, context):
     Output: Event with termination status
     """
     try:
-        print(f"Starting instance termination for event: {json.dumps(event)}")
+        print("Starting instance termination")
 
         # Extract instance information
         instance_id = event.get("isolation_result", {}).get("instance_id")

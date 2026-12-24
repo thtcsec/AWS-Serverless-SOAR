@@ -48,5 +48,5 @@ variable "sns_alert_topic_arn" {
 variable "lab_mock_intel" {
   description = "When true, ThreatIntelService returns deterministic mock scores (lab/demo only)."
   type        = bool
-  default     = true
+  default     = false
 }

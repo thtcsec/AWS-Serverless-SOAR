@@ -6,6 +6,7 @@ terraform {
     bucket         = "soar-tf-state-prod"
     key            = "prod/terraform.tfstate"
     region         = "us-east-1"
+    encrypt        = true
     dynamodb_table = "terraform-lock-prod"
   }
 
@@ -48,7 +49,8 @@ module "network" {
 # SOAR Module
 # ==========================================
 module "soar" {
-  source = "../../modules/soar"
+  worker_digest = var.worker_digest
+  source        = "../../modules/soar"
 
   environment                 = var.environment
   aws_region                  = var.aws_region

@@ -1,4 +1,3 @@
-import json
 from typing import Any
 
 from pydantic import ValidationError
@@ -59,7 +58,7 @@ class IAMCompromisePlaybook(Playbook):
                     logger.critical(f"IAM Auto-Isolation triggered for {username} on {action} (Score: {score})")
                     emit_metric("FindingsProcessed", 1.0, "Count", {"Playbook": "IAMCompromise"})
                     self._disable_access_keys(username)
-                    self._revoke_sessions_and_deny_all(username)
+                    logger.warning("Analyst must review active sessions and IAM policies for %s", username)
                     self._notify_slack(username, action, source_ip, score, decision, intel_report)
                     return True
 
@@ -91,9 +90,9 @@ class IAMCompromisePlaybook(Playbook):
                 },
                 {
                     "step": 3,
-                    "action": "put_user_policy",
+                    "action": "manual_session_review",
                     "target": username,
-                    "details": "Attach explicit DenyAll policy to revoke active permissions and sessions.",
+                    "details": "Analyst must review session revocation and user permissions separately.",
                 },
                 {
                     "step": 4,
@@ -115,22 +114,7 @@ class IAMCompromisePlaybook(Playbook):
             logger.info(f"Successfully disabled access keys for {username}")
         except Exception as e:
             logger.error(f"Failed to disable keys for {username}: {str(e)}")
-
-    def _revoke_sessions_and_deny_all(self, username: str) -> None:
-        """Attaches an explicit DenyAll inline policy to revoke all active sessions."""
-        try:
-            deny_policy = {
-                "Version": "2012-10-17",
-                "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*"}],
-            }
-            self.iam.put_user_policy(
-                UserName=username,
-                PolicyName="SOAR_Auto_Deny_All",
-                PolicyDocument=json.dumps(deny_policy),
-            )
-            logger.info(f"Successfully attached DenyAll policy to {username}")
-        except Exception as e:
-            logger.error(f"Failed to attach DenyAll policy to {username}: {str(e)}")
+            raise
 
     def _notify_slack(
         self,
@@ -149,7 +133,7 @@ class IAMCompromisePlaybook(Playbook):
             incident_data = {
                 "id": f"IAM-{username}-{action}",
                 "severity": "CRITICAL" if decision == "AUTO_ISOLATE" else "HIGH",
-                "title": f"IAM Compromise Deteced: {action}",
+                "title": f"IAM compromise {action} - review sessions and permissions",
                 "description": f"Suspicious Action: {action}\nUser: {username}\nSource IP: {ip}\nRisk Score: {score}",
                 "decision": decision,
                 "intel_summary": intel_report,

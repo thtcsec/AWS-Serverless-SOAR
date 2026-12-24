@@ -116,7 +116,7 @@ variable "prod_account_email" {
 variable "cross_account_external_id" {
   description = "External ID for cross-account role assumption"
   type        = string
-  default     = "soar-cross-account-dev"
+  default     = ""
 }
 
 variable "soar_account_id" {
@@ -193,5 +193,14 @@ variable "tags" {
     Project     = "SOAR"
     ManagedBy   = "terraform"
     Environment = "development"
+  }
+}
+
+variable "worker_digest" {
+  type        = string
+  description = "Approved isolation worker image digest"
+  validation {
+    condition     = can(regex("^sha256:[0-9a-f]{64}$", var.worker_digest))
+    error_message = "Supply the approved immutable sha256 image digest."
   }
 }
