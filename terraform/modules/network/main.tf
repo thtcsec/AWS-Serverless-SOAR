@@ -53,7 +53,7 @@ resource "aws_subnet" "public_subnets" {
   vpc_id                  = aws_vpc.soar_vpc.id
   cidr_block              = var.public_subnet_cidrs[count.index]
   availability_zone       = var.availability_zones[count.index]
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false
 
   tags = merge(
     var.tags,
@@ -202,10 +202,10 @@ resource "aws_security_group" "worker_sg" {
   ingress = []
 
   egress {
-    description = "Allow all outbound traffic"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "HTTPS to service endpoints"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -227,10 +227,10 @@ resource "aws_security_group" "vulnerable_sg" {
   ingress = []
 
   egress {
-    description = "Allow all outbound traffic"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "HTTPS to service endpoints"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -277,6 +277,10 @@ resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
   )
 }
 
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+data "aws_partition" "current" {}
+
 resource "aws_iam_role" "vpc_flow_log_role" {
   name = "${var.environment}-soar-vpc-flow-log-role"
 
@@ -287,6 +291,12 @@ resource "aws_iam_role" "vpc_flow_log_role" {
       Effect = "Allow"
       Principal = {
         Service = "vpc-flow-logs.amazonaws.com"
+      }
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike = {
+          "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:vpc-flow-log/*"
+        }
       }
     }]
   })
@@ -301,15 +311,21 @@ resource "aws_iam_role_policy" "vpc_flow_log_policy" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
-      Action = [
-        "logs:CreateLogGroup",
-        "logs:CreateLogStream",
-        "logs:PutLogEvents",
-        "logs:DescribeLogGroups",
-        "logs:DescribeLogStreams"
-      ]
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "${aws_cloudwatch_log_group.vpc_flow_logs.arn}:log-stream:*"
+      }, {
+      Effect   = "Allow"
+      Action   = "logs:DescribeLogStreams"
+      Resource = aws_cloudwatch_log_group.vpc_flow_logs.arn
+      }, {
+      # Group discovery is regional. Terraform creates the destination group.
+      Effect   = "Allow"
+      Action   = "logs:DescribeLogGroups"
       Resource = "*"
+      Condition = {
+        StringEquals = { "aws:RequestedRegion" = data.aws_region.current.name }
+      }
     }]
   })
 }

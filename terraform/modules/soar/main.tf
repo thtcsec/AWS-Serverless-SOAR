@@ -16,6 +16,7 @@ terraform {
 # ==========================================
 resource "aws_sqs_queue" "main_queue" {
   name                       = "${var.environment}-soar-events"
+  sqs_managed_sse_enabled    = true
   visibility_timeout_seconds = 300
   message_retention_seconds  = 1209600 # 14 days
 
@@ -37,6 +38,7 @@ resource "aws_sqs_queue" "main_queue" {
 
 resource "aws_sqs_queue" "dlq" {
   name                       = "${var.environment}-soar-events-dlq"
+  sqs_managed_sse_enabled    = true
   visibility_timeout_seconds = 300
   message_retention_seconds  = 1209600 # 14 days
 
@@ -197,8 +199,9 @@ resource "aws_ecs_task_definition" "isolation_worker" {
 
   container_definitions = jsonencode([
     {
-      name  = "isolation-worker"
-      image = "${var.container_registry}/soar-isolation-worker@${var.worker_digest}"
+      readonlyRootFilesystem = true
+      name                   = "isolation-worker"
+      image                  = "${var.container_registry}/soar-isolation-worker@${var.worker_digest}"
 
       environment = [
         {
