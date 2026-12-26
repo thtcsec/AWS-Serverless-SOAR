@@ -42,7 +42,7 @@ echo "==> Zipping $ZIP_NAME"
 )
 
 cp "$ROOT/CHANGELOG.md" "$DIST/CHANGELOG.md"
-cp "$ROOT/MIGRATION_v2.md" "$DIST/MIGRATION_v2.md"
+cp "$ROOT/MIGRATION_v3.md" "$DIST/MIGRATION_v3.md"
 
 echo "==> Artifacts:"
 ls -lh "$DIST"

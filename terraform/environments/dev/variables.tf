@@ -204,3 +204,13 @@ variable "worker_digest" {
     error_message = "Supply the approved immutable sha256 image digest."
   }
 }
+
+variable "lambda_reserved_concurrency" {
+  description = "Reserved concurrency per Lambda. Explicit null uses the shared pool in low-quota labs."
+  type        = number
+  default     = 5
+  validation {
+    condition     = var.lambda_reserved_concurrency == null ? true : (var.lambda_reserved_concurrency >= 1 && floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency)
+    error_message = "Supply a positive integer, or null to explicitly opt into shared concurrency."
+  }
+}

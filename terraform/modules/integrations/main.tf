@@ -89,7 +89,7 @@ resource "aws_lambda_function" "slack_notifier" {
     subnet_ids         = var.runtime.subnets
     security_group_ids = [var.runtime.group]
   }
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-slack-notifier"
@@ -214,7 +214,7 @@ resource "aws_lambda_function" "jira_manager" {
     subnet_ids         = var.runtime.subnets
     security_group_ids = [var.runtime.group]
   }
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-jira-manager"
@@ -338,7 +338,7 @@ resource "aws_lambda_function" "siem_forwarder" {
     subnet_ids         = var.runtime.subnets
     security_group_ids = [var.runtime.group]
   }
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-siem-forwarder"

@@ -39,3 +39,18 @@ def test_wait_never_authorizes_termination():
     assert "terminate-instance" not in workflow
     assert "TerminateInstance" not in workflow
     assert "ManualReviewRequired" in workflow
+
+
+def test_event_delivery_covers_each_rule_and_preserves_the_envelope():
+    events = (ROOT / "terraform/modules/events/main.tf").read_text(encoding="utf8")
+    targets = re.findall(r"rule\s*=\s*aws_cloudwatch_event_rule\.(\w+)\.name", events)
+    policy = events.split('resource "aws_sqs_queue_policy" "event_delivery"')[1].split(
+        'resource "aws_cloudwatch_event_target"'
+    )[0]
+    allowed = re.findall(r"aws_cloudwatch_event_rule\.(\w+)\.arn", policy)
+    assert len(targets) == 6
+    assert sorted(targets) == sorted(allowed)
+    assert '"aws:SourceArn"' in policy
+    assert "input_transformer" not in events
+    assert "aws_dynamodb_table.approvals.name" in events
+    assert "states:StartExecution" not in events

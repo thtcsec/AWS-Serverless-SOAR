@@ -179,212 +179,75 @@ resource "aws_cloudwatch_event_rule" "macie_findings" {
 # ==========================================
 # EventBridge Targets - Send to SQS
 # ==========================================
-resource "aws_cloudwatch_event_target" "guardduty_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.guardduty_findings.name
-  target_id = "GuarddutyToSQS"
-  arn       = var.main_queue_arn
-
-  # Transform the event for SQS processing
-  input_transformer {
-    input_paths = {
-      source     = "$.source"
-      detailType = "$.detail-type"
-      detail     = "$.detail"
-      time       = "$.time"
-      id         = "$.id"
-      account    = "$.account"
-      region     = "$.region"
-    }
-    input_template = <<EOF
-{
-  "event_source": <source>,
-  "event_type": <detailType>,
-  "event_time": <time>,
-  "event_id": <id>,
-  "account": <account>,
-  "region": <region>,
-  "finding": <detail>,
-  "routing_timestamp": "$$.time"
+# Preserve the complete EventBridge envelope for the event normalizer.
+resource "aws_sqs_queue_policy" "event_delivery" {
+  queue_url = var.main_queue_url
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OnlySoarEventRules"
+      Effect    = "Allow"
+      Principal = { Service = "events.amazonaws.com" }
+      Action    = "sqs:SendMessage"
+      Resource  = var.main_queue_arn
+      Condition = {
+        ArnEquals = {
+          "aws:SourceArn" = [
+            aws_cloudwatch_event_rule.guardduty_findings.arn,
+            aws_cloudwatch_event_rule.cloudtrail_iam_events.arn,
+            aws_cloudwatch_event_rule.s3_data_events.arn,
+            aws_cloudwatch_event_rule.securityhub_findings.arn,
+            aws_cloudwatch_event_rule.inspector_findings.arn,
+            aws_cloudwatch_event_rule.macie_findings.arn,
+          ]
+        }
+      }
+    }]
+  })
 }
-EOF
-  }
+
+resource "aws_cloudwatch_event_target" "guardduty_to_sqs" {
+  rule       = aws_cloudwatch_event_rule.guardduty_findings.name
+  target_id  = "GuarddutyToSQS"
+  arn        = var.main_queue_arn
+  depends_on = [aws_sqs_queue_policy.event_delivery]
 }
 
 resource "aws_cloudwatch_event_target" "cloudtrail_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.cloudtrail_iam_events.name
-  target_id = "CloudTrailToSQS"
-  arn       = var.main_queue_arn
-
-  input_transformer {
-    input_paths = {
-      source     = "$.source"
-      detailType = "$.detail-type"
-      detail     = "$.detail"
-      time       = "$.time"
-      id         = "$.id"
-      account    = "$.account"
-      region     = "$.region"
-    }
-    input_template = <<EOF
-{
-  "event_source": <source>,
-  "event_type": <detailType>,
-  "event_time": <time>,
-  "event_id": <id>,
-  "account": <account>,
-  "region": <region>,
-  "event": <detail>,
-  "routing_timestamp": "$$.time"
-}
-EOF
-  }
+  rule       = aws_cloudwatch_event_rule.cloudtrail_iam_events.name
+  target_id  = "CloudTrailToSQS"
+  arn        = var.main_queue_arn
+  depends_on = [aws_sqs_queue_policy.event_delivery]
 }
 
 resource "aws_cloudwatch_event_target" "s3_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.s3_data_events.name
-  target_id = "S3ToSQS"
-  arn       = var.main_queue_arn
-
-  input_transformer {
-    input_paths = {
-      source     = "$.source"
-      detailType = "$.detail-type"
-      detail     = "$.detail"
-      time       = "$.time"
-      id         = "$.id"
-      account    = "$.account"
-      region     = "$.region"
-    }
-    input_template = <<EOF
-{
-  "event_source": <source>,
-  "event_type": <detailType>,
-  "event_time": <time>,
-  "event_id": <id>,
-  "account": <account>,
-  "region": <region>,
-  "event": <detail>,
-  "routing_timestamp": "$$.time"
-}
-EOF
-  }
+  rule       = aws_cloudwatch_event_rule.s3_data_events.name
+  target_id  = "S3ToSQS"
+  arn        = var.main_queue_arn
+  depends_on = [aws_sqs_queue_policy.event_delivery]
 }
 
 resource "aws_cloudwatch_event_target" "securityhub_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.securityhub_findings.name
-  target_id = "SecurityHubToSQS"
-  arn       = var.main_queue_arn
-
-  input_transformer {
-    input_paths = {
-      source     = "$.source"
-      detailType = "$.detail-type"
-      detail     = "$.detail"
-      time       = "$.time"
-      id         = "$.id"
-      account    = "$.account"
-      region     = "$.region"
-    }
-    input_template = <<EOF
-{
-  "event_source": <source>,
-  "event_type": <detailType>,
-  "event_time": <time>,
-  "event_id": <id>,
-  "account": <account>,
-  "region": <region>,
-  "finding": <detail>,
-  "routing_timestamp": "$$.time"
-}
-EOF
-  }
+  rule       = aws_cloudwatch_event_rule.securityhub_findings.name
+  target_id  = "SecurityHubToSQS"
+  arn        = var.main_queue_arn
+  depends_on = [aws_sqs_queue_policy.event_delivery]
 }
 
 resource "aws_cloudwatch_event_target" "inspector_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.inspector_findings.name
-  target_id = "InspectorToSQS"
-  arn       = var.main_queue_arn
-
-  input_transformer {
-    input_paths = {
-      source     = "$.source"
-      detailType = "$.detail-type"
-      detail     = "$.detail"
-      time       = "$.time"
-      id         = "$.id"
-      account    = "$.account"
-      region     = "$.region"
-    }
-    input_template = <<EOF
-{
-  "event_source": <source>,
-  "event_type": <detailType>,
-  "event_time": <time>,
-  "event_id": <id>,
-  "account": <account>,
-  "region": <region>,
-  "finding": <detail>,
-  "routing_timestamp": "$$.time"
-}
-EOF
-  }
+  rule       = aws_cloudwatch_event_rule.inspector_findings.name
+  target_id  = "InspectorToSQS"
+  arn        = var.main_queue_arn
+  depends_on = [aws_sqs_queue_policy.event_delivery]
 }
 
 resource "aws_cloudwatch_event_target" "macie_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.macie_findings.name
-  target_id = "MacieToSQS"
-  arn       = var.main_queue_arn
-
-  input_transformer {
-    input_paths = {
-      source     = "$.source"
-      detailType = "$.detail-type"
-      detail     = "$.detail"
-      time       = "$.time"
-      id         = "$.id"
-      account    = "$.account"
-      region     = "$.region"
-    }
-    input_template = <<EOF
-{
-  "event_source": <source>,
-  "event_type": <detailType>,
-  "event_time": <time>,
-  "event_id": <id>,
-  "account": <account>,
-  "region": <region>,
-  "finding": <detail>,
-  "routing_timestamp": "$$.time"
-}
-EOF
-  }
+  rule       = aws_cloudwatch_event_rule.macie_findings.name
+  target_id  = "MacieToSQS"
+  arn        = var.main_queue_arn
+  depends_on = [aws_sqs_queue_policy.event_delivery]
 }
 
-# ==========================================
-# EventBridge Permissions
-# ==========================================
-resource "aws_cloudwatch_event_rule" "step_function_trigger" {
-  name        = "${var.environment}-soar-step-function-trigger"
-  description = "Trigger Step Functions from SQS messages"
-
-  event_pattern = jsonencode({
-    source      = ["aws.sqs"]
-    detail-type = ["SQS Message"]
-  })
-
-  tags = merge(
-    var.tags,
-    {
-      Name        = "${var.environment}-soar-sfn-trigger"
-      Environment = var.environment
-      Purpose     = "workflow-trigger"
-    }
-  )
-}
-
-# ==========================================
-# Lambda for Queue Processing
-# ==========================================
 resource "aws_iam_role" "queue_processor_role" {
   name = "${var.environment}-soar-queue-processor-role"
 
@@ -423,18 +286,17 @@ resource "aws_iam_policy" "queue_processor_policy" {
           "sqs:DeleteMessage",
           "sqs:GetQueueAttributes"
         ]
-        Resource = [
-          var.main_queue_arn,
-          var.dlq_arn
-        ]
+        Resource = var.main_queue_arn
       },
       {
-        Effect = "Allow"
-        Action = [
-          "states:StartExecution",
-          "states:DescribeExecution"
-        ]
-        Resource = var.step_function_arn
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
+        Resource = aws_dynamodb_table.approvals.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:${data.aws_region.scope.name}:${data.aws_caller_identity.scope.account_id}:parameter/soar/slack/webhook_url"
       },
       {
         Effect = "Allow"
@@ -471,7 +333,7 @@ resource "aws_lambda_function" "queue_processor" {
     subnet_ids         = var.runtime.subnets
     security_group_ids = [var.runtime.group]
   }
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-queue-processor"
@@ -488,9 +350,9 @@ resource "aws_lambda_function" "queue_processor" {
 
   environment {
     variables = {
-      STEP_FUNCTION_ARN = var.step_function_arn
-      DLQ_URL           = var.dlq_url
-      LOG_LEVEL         = "INFO"
+      APPROVAL_STORE = "dynamodb"
+      APPROVAL_TABLE = aws_dynamodb_table.approvals.name
+      LOG_LEVEL      = "INFO"
     }
   }
 
@@ -514,7 +376,7 @@ resource "aws_lambda_event_source_mapping" "sqs_to_lambda" {
   maximum_batching_window_in_seconds = 5
   function_response_types            = ["ReportBatchItemFailures"]
 
-  depends_on = [aws_lambda_function.queue_processor]
+  depends_on = [aws_lambda_function.queue_processor, aws_iam_role_policy_attachment.queue_processor_policy_attach, aws_cloudwatch_log_group.queue_processor_logs]
 }
 
 # ==========================================

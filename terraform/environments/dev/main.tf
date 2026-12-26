@@ -75,14 +75,13 @@ module "soar" {
 # Events Module
 # ==========================================
 module "events" {
-  runtime = module.runtime.settings
-  source  = "../../modules/events"
+  lambda_reserved_concurrency = var.lambda_reserved_concurrency
+  runtime                     = module.runtime.settings
+  source                      = "../../modules/events"
 
-  environment       = var.environment
-  main_queue_arn    = module.soar.main_queue_arn
-  dlq_arn           = module.soar.dlq_arn
-  dlq_url           = module.soar.dlq_url
-  step_function_arn = module.soar.step_function_arn
+  environment    = var.environment
+  main_queue_arn = module.soar.main_queue_arn
+  main_queue_url = module.soar.main_queue_url
 
   tags = merge(
     var.tags,
@@ -129,8 +128,9 @@ module "security" {
 # Integrations Module
 # ==========================================
 module "integrations" {
-  runtime = module.runtime.settings
-  source  = "../../modules/integrations"
+  lambda_reserved_concurrency = var.lambda_reserved_concurrency
+  runtime                     = module.runtime.settings
+  source                      = "../../modules/integrations"
 
   environment = var.environment
 

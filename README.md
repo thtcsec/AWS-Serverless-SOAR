@@ -13,7 +13,7 @@
 
 Automated security incident response platform that detects threats and automatically isolates compromised resources while preserving forensic evidence.
 
-**[🇬🇧 English Architecture Guide](./ARCHITECTURE.md) | [🇻🇳 Bản giải thích tiếng Việt](./ARCHITECTURE_vi.md) | [Changelog](./CHANGELOG.md) | [Migrate v1→v2](./MIGRATION_v2.md)**
+**[🇬🇧 English Architecture Guide](./ARCHITECTURE.md) | [🇻🇳 Bản giải thích tiếng Việt](./ARCHITECTURE_vi.md) | [Changelog](./CHANGELOG.md) | [Migrate v2 to v3](./MIGRATION_v3.md) | [Migrate v1→v2](./MIGRATION_v2.md)**
 
 ## Architecture Overview
 
@@ -255,41 +255,22 @@ The first 80% fit a detector at initialization. The last 20% calibrate a 5% uppe
 
 ## 🚀 Deployment
 
-We provide a fully automated deployment script for the entire platform.
+### Plan before deployment
 
-**👉 Please see the comprehensive [Deployment Guide (Deployment.md)](./Deployment.md) for full pre-requisites, step-by-step instructions, and troubleshooting.**
+The legacy deploy scripts can create infrastructure and apply changes immediately. For a review, use the Terraform root directly. Confirm the account, region, backend and workspace first. An empty state can produce a create-only plan even when resources already exist. Reconcile ownership before deploying. Keep local variable files outside version control.
 
-### Environment Structure
-```
-terraform/
-├── modules/                    # Reusable modules
-│   ├── network/               # VPC, subnets, security groups
-│   ├── soar/                  # Core SOAR infrastructure
-│   ├── events/                # EventBridge and routing
-│   ├── security/              # Multi-account security
-│   └── integrations/          # Slack, Jira, SIEM
-├── environments/               # Environment-specific configs
-│   ├── dev/                   # Development environment
-│   ├── staging/               # Staging environment
-│   └── prod/                  # Production environment
-└── global/                    # Global resources and state
-```
+1. Check the AWS identity, S3 state key and region. The lab defaults to `us-east-1`. Verify the GuardDuty detector and VPC CIDRs before provisioning.
+2. Build with `scripts/build_lambda_package.ps1` on Windows or `scripts/build_release_artifacts.sh` on Linux. The Windows builder writes `dist/soar-lambda-unsigned.zip` with Linux wheels and portable ZIP paths. Sign the artifact, then place the signed file at `terraform/lambda_package.zip`.
+3. Supply `aws_region`, `alert_email` and the trusted `signing_profile_version_arn` in a private input file. Verify regional concurrency. Three root functions reserve five units each by default. AWS requires an additional 100 units to remain unreserved. Low-quota labs can explicitly set `lambda_reserved_concurrency = null` in a .tfvars file to use the shared pool. This removes the per-function cap and reservation.
 
-### TL;DR Quick Deploy
 ```bash
-# 1. Clone the repository
-git clone https://github.com/thtcsec/AWS-Serverless-SOAR.git
-cd AWS-Serverless-SOAR
-
-# Optional: quick local diagnostics on Windows / PowerShell
-.\scripts\doctor.ps1
-
-# 2. Run the deployment script (deploys Terraform, builds Fargate containers, sets up SSM)
-./scripts/deploy.sh prod deploy
-
-# 3. Configure Integrations (Slack/Jira)
-aws ssm put-parameter --name "/soar/slack/webhook_url" --value "YOUR_WEBHOOK_URL" --type "SecureString"
+terraform -chdir=terraform init -input=false -lockfile=readonly -backend-config=backend.generated.hcl
+terraform -chdir=terraform plan -input=false -var-file=/absolute/path/lab.tfvars -detailed-exitcode
 ```
+
+Use a verified backend config. Stop on any state migration prompt. The dev and prod roots have separate backends and inputs. Dev connects six EventBridge rules to SQS and stores approval requests in a dedicated DynamoDB table. Provision the approved Slack webhook at `/soar/slack/webhook_url` for notifications. The prod root currently provisions the network and SOAR worker modules only. It does not reproduce the dev routing stack.
+
+Exit code 2 means Terraform proposes changes. It does not establish deployability. Check signed artifacts or container digests, runtime permissions, quotas and event delivery separately. Prerelease tags such as `v3.0.0-rc.1` are published as prereleases without changing Latest.
 
 ## 📊 Security Coverage
 

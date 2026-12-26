@@ -8,21 +8,6 @@ variable "main_queue_arn" {
   type        = string
 }
 
-variable "dlq_arn" {
-  description = "ARN of the dead letter queue"
-  type        = string
-}
-
-variable "dlq_url" {
-  description = "URL of the dead letter queue"
-  type        = string
-}
-
-variable "step_function_arn" {
-  description = "ARN of the Step Functions state machine"
-  type        = string
-}
-
 variable "tags" {
   description = "Common tags to apply to all resources"
   type        = map(string)
@@ -30,5 +15,17 @@ variable "tags" {
     Project     = "SOAR"
     ManagedBy   = "terraform"
     Environment = "production"
+  }
+}
+
+variable "main_queue_url" { type = string }
+
+variable "lambda_reserved_concurrency" {
+  description = "Reserved concurrency per Lambda. Explicit null uses the shared pool in low-quota labs."
+  type        = number
+  default     = 5
+  validation {
+    condition     = var.lambda_reserved_concurrency == null ? true : (var.lambda_reserved_concurrency >= 1 && floor(var.lambda_reserved_concurrency) == var.lambda_reserved_concurrency)
+    error_message = "Supply a positive integer, or null to explicitly opt into shared concurrency."
   }
 }

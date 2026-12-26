@@ -17,7 +17,7 @@ terraform {
 resource "aws_sqs_queue" "main_queue" {
   name                       = "${var.environment}-soar-events"
   sqs_managed_sse_enabled    = true
-  visibility_timeout_seconds = 300
+  visibility_timeout_seconds = 1805    # 6 x 300s Lambda timeout plus the 5s batch window
   message_retention_seconds  = 1209600 # 14 days
 
   # Dead Letter Queue configuration

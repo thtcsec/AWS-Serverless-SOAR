@@ -5,6 +5,27 @@ All notable changes to **AWS Serverless SOAR** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-rc.1] - 2026-12-26
+
+**Release candidate for sandbox evaluation.** Read the [v2 to v3 migration guide](https://github.com/thtcsec/AWS-Serverless-SOAR/blob/v3.0.0-rc.1/MIGRATION_v3.md) before changing infrastructure.
+
+### Breaking changes
+
+- Lambda now enforces AWS Signer verification and uses private VPC networking. The release ZIP is unsigned. Sign it before deployment.
+- Supply the signing profile version ARN, check the regional concurrency quota and review the new NAT, KMS and logging costs. Dev also needs the archive destinations and worker digest.
+
+### Delivery and response
+
+- Six EventBridge rules can send original envelopes to SQS. The queue processor stores approvals in DynamoDB and reports individual message failures.
+- The Windows builder packages Linux Python 3.12 wheels with portable ZIP paths. It leaves the signed deployment ZIP untouched.
+- Workflow timeouts end in manual review. The legacy state machine no longer invokes termination.
+
+### Shared safeguards
+
+- Weighted correlation and behavioral baselines inform scoring. Critical findings require analyst review. Duplicate delivery and approval deadlines are checked.
+- CI scans Git history and dependencies, validates locked Terraform providers and blocks failed Checkov checks.
+- Linux Python 3.12 package tests used simulated external services. Terraform previews used stand-in inputs. Live deployment and rollback remain unverified.
+
 ## [2.1.4] — 2026-09-28
 
 ### Added
