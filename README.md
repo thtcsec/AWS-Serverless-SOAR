@@ -208,7 +208,7 @@ Review the Terraform plan before upgrading. The following defaults change what t
 - Supply `worker_digest` as `sha256:` followed by 64 lowercase hex digits for dev and prod. Confirm the registry and digest with your release owner. Each integration reads only its named SSM parameters. The responder reads `/soar/slack/webhook_url`. SecureString values supplied through Terraform may still exist in state.
 - Mock intelligence defaults to off. Simulated scores require approval. Internal IP addresses stay local. A misspelled approval backend fails at startup. Configure durable storage explicitly in production.
 - Subnets no longer auto-assign public IPs. Worker and lab security groups allow outbound TCP 443 only. The EC2 root disk is encrypted and the ECS worker root filesystem is read-only. Review the Terraform plan for instance replacement before applying to existing labs. Flow Logs writes are restricted to streams in the designated group. Both SQS queues explicitly use SQS-managed encryption.
-- The CI workflow scans Git history with Gitleaks and audits Python requirements without CVE exclusions. Checkov blocks regressions for the checks listed in `hard_fail_on` in `.github/workflows/ci.yml`. Remaining findings are advisory. Provider lock files and action commit pins are reviewed inputs. The release build has read access. Only the publish job receives repository write access. Release tags follow `vMAJOR.MINOR.PATCH` with an optional suffix.
+- The CI workflow scans Git history with Gitleaks and audits Python requirements without CVE exclusions. All Checkov Terraform failures block CI. Provider lock files and action commit pins are reviewed inputs. The release build has read access. Only the publish job receives repository write access. Release tags follow `vMAJOR.MINOR.PATCH` with an optional suffix.
 
 ### Approval and scoring safeguards
 
@@ -325,7 +325,7 @@ The response body includes the selected playbook, target resource, and ordered `
 
 ### Variables
 - `worker_desired_count`: Container worker instances (prod: 3, dev: 1)
-- `approval_wait_time`: Human approval timeout (prod: 3600s, dev: 300s)
+- `approval_wait_time`: Review delay. The legacy state machine stops with `ManualReviewRequired` after the wait. It cannot invoke a termination function.
 - `enable_multi_account`: Cross-account security (default: true)
 - `enable_integrations`: Slack/Jira/SIEM (default: true)
 
@@ -388,3 +388,13 @@ a new approval after failure; failed or interrupted executions are never replaye
 Transport adapters propagate pipeline errors to their queue triggers. Enable retries and
 dead-letter handling in the deployed trigger. AWS SQS mappings use `ReportBatchItemFailures`
 to retry only failed records. Apply the Terraform mapping update when deploying this version.
+
+
+### Deployment changes and migration checks
+
+- **Signing required.** Build the full Python 3.12 archive using `scripts/build_release_artifacts.sh`. Sign it with AWS Signer for Lambda and put the signed ZIP at `terraform/lambda_package.zip`. Supply the trusted profile version ARN as `signing_profile_version_arn`. CI only builds an unsigned archive for static validation. The release ZIP is an input to signing. Lambda enforces the signature on deployment.
+- **Networking and cost.** The root lab uses a private responder subnet (`responder_subnet_cidr`), a NAT gateway and an Elastic IP. Check CIDR overlap, NAT cost, detailed EC2 monitoring, KMS charges, 365-day log retention and reserved concurrency quotas before applying. Enterprise functions need private subnet egress. An SQS event source still uses its queue redrive policy. The Lambda failure queue covers asynchronous invocations.
+- **Security groups.** Review the plan before adopting the default group and revoking its rules. The enterprise stack uses that empty group for quarantine. Do not add rules to it. Migrate any existing attachments off the retired enterprise isolation and lab groups before removing them. The worker group moves to the SOAR module with Terraform 1.1+ state migration. The root lab retains its dedicated isolation group.
+- **GuardDuty.** Both detectors remain enabled. Organization enrollment is conditional. Only set `manage_guardduty_organization=true` in a delegated administrator account after reviewing regional scope. This covers new members. Check existing account enrollment separately.
+- **Central archive (dev security module).** Supply `audit_destinations` with a same-region `access_bucket` accepting S3 log delivery, a versioned cross-region `replica_bucket_arn`, its regional `replica_key_arn` and a dedicated `replication_role_arn`. Authorize S3 replication, source key decryption and destination key encryption before enabling replication. Verify delivery separately. Existing objects need a separate backfill.
+- **Sensitive data.** The workflow logs execution data to an encrypted log group. Pass sanitized incident fields only, exclude credentials and limit log readers. Protect remote Terraform state, including previous versions, because SecureString inputs may be stored there. Checkov scans configuration only. Validate effective permissions, connectivity and signing in a sandbox before production.

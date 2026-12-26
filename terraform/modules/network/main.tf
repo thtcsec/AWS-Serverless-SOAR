@@ -176,73 +176,6 @@ resource "aws_route_table_association" "private" {
 # ==========================================
 # Security Groups
 # ==========================================
-resource "aws_security_group" "isolation_sg" {
-  name        = "${var.environment}-soar-isolation-sg"
-  description = "Zero ingress/egress security group for incident isolation"
-  vpc_id      = aws_vpc.soar_vpc.id
-
-  ingress = []
-  egress  = []
-
-  tags = merge(
-    var.tags,
-    {
-      Name        = "${var.environment}-soar-isolation-sg"
-      Environment = var.environment
-      Purpose     = "incident-isolation"
-    }
-  )
-}
-
-resource "aws_security_group" "worker_sg" {
-  name        = "${var.environment}-soar-worker-sg"
-  description = "Security group for SOAR container workers"
-  vpc_id      = aws_vpc.soar_vpc.id
-
-  ingress = []
-
-  egress {
-    description = "HTTPS to service endpoints"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(
-    var.tags,
-    {
-      Name        = "${var.environment}-soar-worker-sg"
-      Environment = var.environment
-      Purpose     = "worker-containers"
-    }
-  )
-}
-
-resource "aws_security_group" "vulnerable_sg" {
-  name        = "${var.environment}-soar-vulnerable-sg"
-  description = "Intentionally permissive SG for testing detection"
-  vpc_id      = aws_vpc.soar_vpc.id
-
-  ingress = []
-
-  egress {
-    description = "HTTPS to service endpoints"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = merge(
-    var.tags,
-    {
-      Name        = "${var.environment}-soar-vulnerable-sg"
-      Environment = var.environment
-      Purpose     = "testing-detection"
-    }
-  )
-}
 
 # ==========================================
 # VPC Flow Logs
@@ -266,7 +199,8 @@ resource "aws_flow_log" "vpc_flow_log" {
 
 resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
   name              = "/aws/vpc-flow-logs/${var.environment}-soar"
-  retention_in_days = 90
+  retention_in_days = 365
+  kms_key_id        = var.log_key
 
   tags = merge(
     var.tags,
@@ -328,4 +262,13 @@ resource "aws_iam_role_policy" "vpc_flow_log_policy" {
       }
     }]
   })
+}
+
+variable "log_key" { type = string }
+
+# Adopt the VPC default group and revoke all rules, including default egress.
+resource "aws_default_security_group" "quarantine" {
+  vpc_id  = aws_vpc.soar_vpc.id
+  ingress = []
+  egress  = []
 }

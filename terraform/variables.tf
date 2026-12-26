@@ -34,9 +34,10 @@ variable "lambda_timeout" {
 }
 
 variable "lambda_reserved_concurrency" {
-  description = "Reserved concurrency for SOAR functions. Null keeps AWS default"
+  description = "Reserved concurrency per responder"
   type        = number
-  default     = null
+  default     = 5
+  nullable    = false
 }
 
 variable "sns_alert_topic_arn" {

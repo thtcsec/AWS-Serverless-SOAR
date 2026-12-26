@@ -459,20 +459,26 @@ resource "aws_iam_role_policy_attachment" "queue_processor_xray_access" {
   policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
 }
 
-# Archive the queue processor Lambda
-data "archive_file" "queue_processor_zip" {
-  type        = "zip"
-  source_file = "${path.module}/../../src/queue_processor.py"
-  output_path = "${path.module}/queue_processor.zip"
-}
 
 resource "aws_lambda_function" "queue_processor" {
-  filename         = data.archive_file.queue_processor_zip.output_path
+  depends_on              = [aws_iam_role_policy_attachment.runtime_queue_processor_role]
+  code_signing_config_arn = var.runtime.signing
+  kms_key_arn             = var.runtime.key
+  dead_letter_config {
+    target_arn = var.runtime.dlq
+  }
+  vpc_config {
+    subnet_ids         = var.runtime.subnets
+    security_group_ids = [var.runtime.group]
+  }
+  reserved_concurrent_executions = 5
+
+  filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-queue-processor"
   role             = aws_iam_role.queue_processor_role.arn
-  handler          = "queue_processor.lambda_handler"
+  handler          = "src.queue_processor.lambda_handler"
   runtime          = "python3.12"
-  source_code_hash = data.archive_file.queue_processor_zip.output_base64sha256
+  source_code_hash = filebase64sha256("${path.root}/../../lambda_package.zip")
   memory_size      = 256
   timeout          = 300
 
@@ -516,7 +522,8 @@ resource "aws_lambda_event_source_mapping" "sqs_to_lambda" {
 # ==========================================
 resource "aws_cloudwatch_log_group" "queue_processor_logs" {
   name              = "/aws/lambda/${aws_lambda_function.queue_processor.function_name}"
-  retention_in_days = 30
+  retention_in_days = 365
+  kms_key_id        = var.runtime.key
 
   tags = merge(
     var.tags,

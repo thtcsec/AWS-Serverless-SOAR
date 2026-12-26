@@ -77,19 +77,26 @@ resource "aws_iam_role_policy_attachment" "slack_xray_access" {
 }
 
 # Slack notification Lambda
-data "archive_file" "slack_lambda_zip" {
-  type        = "zip"
-  source_file = "${path.module}/../../src/integrations/slack_notifier.py"
-  output_path = "${path.module}/slack_lambda.zip"
-}
 
 resource "aws_lambda_function" "slack_notifier" {
-  filename         = data.archive_file.slack_lambda_zip.output_path
+  depends_on              = [aws_iam_role_policy_attachment.runtime_slack_integration_role]
+  code_signing_config_arn = var.runtime.signing
+  kms_key_arn             = var.runtime.key
+  dead_letter_config {
+    target_arn = var.runtime.dlq
+  }
+  vpc_config {
+    subnet_ids         = var.runtime.subnets
+    security_group_ids = [var.runtime.group]
+  }
+  reserved_concurrent_executions = 5
+
+  filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-slack-notifier"
   role             = aws_iam_role.slack_integration_role.arn
-  handler          = "slack_notifier.lambda_handler"
+  handler          = "src.integrations.slack_notifier.lambda_handler"
   runtime          = "python3.12"
-  source_code_hash = data.archive_file.slack_lambda_zip.output_base64sha256
+  source_code_hash = filebase64sha256("${path.root}/../../lambda_package.zip")
   memory_size      = 256
   timeout          = 60
 
@@ -115,7 +122,8 @@ resource "aws_lambda_function" "slack_notifier" {
 
 resource "aws_cloudwatch_log_group" "slack_logs" {
   name              = "/aws/lambda/${aws_lambda_function.slack_notifier.function_name}"
-  retention_in_days = 30
+  retention_in_days = 365
+  kms_key_id        = var.runtime.key
 
   tags = merge(
     var.tags,
@@ -194,19 +202,26 @@ resource "aws_iam_role_policy_attachment" "jira_xray_access" {
 }
 
 # Jira ticket management Lambda
-data "archive_file" "jira_lambda_zip" {
-  type        = "zip"
-  source_file = "${path.module}/../../src/integrations/jira_manager.py"
-  output_path = "${path.module}/jira_lambda.zip"
-}
 
 resource "aws_lambda_function" "jira_manager" {
-  filename         = data.archive_file.jira_lambda_zip.output_path
+  depends_on              = [aws_iam_role_policy_attachment.runtime_jira_integration_role]
+  code_signing_config_arn = var.runtime.signing
+  kms_key_arn             = var.runtime.key
+  dead_letter_config {
+    target_arn = var.runtime.dlq
+  }
+  vpc_config {
+    subnet_ids         = var.runtime.subnets
+    security_group_ids = [var.runtime.group]
+  }
+  reserved_concurrent_executions = 5
+
+  filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-jira-manager"
   role             = aws_iam_role.jira_integration_role.arn
-  handler          = "jira_manager.lambda_handler"
+  handler          = "src.integrations.jira_manager.lambda_handler"
   runtime          = "python3.12"
-  source_code_hash = data.archive_file.jira_lambda_zip.output_base64sha256
+  source_code_hash = filebase64sha256("${path.root}/../../lambda_package.zip")
   memory_size      = 256
   timeout          = 120
 
@@ -232,7 +247,8 @@ resource "aws_lambda_function" "jira_manager" {
 
 resource "aws_cloudwatch_log_group" "jira_logs" {
   name              = "/aws/lambda/${aws_lambda_function.jira_manager.function_name}"
-  retention_in_days = 30
+  retention_in_days = 365
+  kms_key_id        = var.runtime.key
 
   tags = merge(
     var.tags,
@@ -310,19 +326,26 @@ resource "aws_iam_role_policy_attachment" "siem_xray_access" {
 }
 
 # SIEM forwarder Lambda
-data "archive_file" "siem_lambda_zip" {
-  type        = "zip"
-  source_file = "${path.module}/../../src/integrations/siem_forwarder.py"
-  output_path = "${path.module}/siem_lambda.zip"
-}
 
 resource "aws_lambda_function" "siem_forwarder" {
-  filename         = data.archive_file.siem_lambda_zip.output_path
+  depends_on              = [aws_iam_role_policy_attachment.runtime_siem_integration_role]
+  code_signing_config_arn = var.runtime.signing
+  kms_key_arn             = var.runtime.key
+  dead_letter_config {
+    target_arn = var.runtime.dlq
+  }
+  vpc_config {
+    subnet_ids         = var.runtime.subnets
+    security_group_ids = [var.runtime.group]
+  }
+  reserved_concurrent_executions = 5
+
+  filename         = "${path.root}/../../lambda_package.zip"
   function_name    = "${var.environment}-soar-siem-forwarder"
   role             = aws_iam_role.siem_integration_role.arn
-  handler          = "siem_forwarder.lambda_handler"
+  handler          = "src.integrations.siem_forwarder.lambda_handler"
   runtime          = "python3.12"
-  source_code_hash = data.archive_file.siem_lambda_zip.output_base64sha256
+  source_code_hash = filebase64sha256("${path.root}/../../lambda_package.zip")
   memory_size      = 256
   timeout          = 120
 
@@ -348,7 +371,8 @@ resource "aws_lambda_function" "siem_forwarder" {
 
 resource "aws_cloudwatch_log_group" "siem_logs" {
   name              = "/aws/lambda/${aws_lambda_function.siem_forwarder.function_name}"
-  retention_in_days = 30
+  retention_in_days = 365
+  kms_key_id        = var.runtime.key
 
   tags = merge(
     var.tags,
@@ -365,10 +389,11 @@ resource "aws_cloudwatch_log_group" "siem_logs" {
 
 # Slack webhook URL
 resource "aws_ssm_parameter" "slack_webhook_url" {
-  count = var.enable_slack_integration ? 1 : 0
-  name  = "/soar/slack/webhook_url"
-  type  = "SecureString"
-  value = var.slack_webhook_url
+  count  = var.enable_slack_integration ? 1 : 0
+  name   = "/soar/slack/webhook_url"
+  type   = "SecureString"
+  key_id = var.runtime.key
+  value  = var.slack_webhook_url
 
   tags = merge(
     var.tags,
@@ -381,10 +406,11 @@ resource "aws_ssm_parameter" "slack_webhook_url" {
 
 # Jira configuration
 resource "aws_ssm_parameter" "jira_url" {
-  count = var.enable_jira_integration ? 1 : 0
-  name  = "/soar/jira/url"
-  type  = "SecureString"
-  value = var.jira_url
+  count  = var.enable_jira_integration ? 1 : 0
+  name   = "/soar/jira/url"
+  type   = "SecureString"
+  key_id = var.runtime.key
+  value  = var.jira_url
 
   tags = merge(
     var.tags,
@@ -396,10 +422,11 @@ resource "aws_ssm_parameter" "jira_url" {
 }
 
 resource "aws_ssm_parameter" "jira_username" {
-  count = var.enable_jira_integration ? 1 : 0
-  name  = "/soar/jira/username"
-  type  = "SecureString"
-  value = var.jira_username
+  count  = var.enable_jira_integration ? 1 : 0
+  name   = "/soar/jira/username"
+  type   = "SecureString"
+  key_id = var.runtime.key
+  value  = var.jira_username
 
   tags = merge(
     var.tags,
@@ -411,10 +438,11 @@ resource "aws_ssm_parameter" "jira_username" {
 }
 
 resource "aws_ssm_parameter" "jira_api_token" {
-  count = var.enable_jira_integration ? 1 : 0
-  name  = "/soar/jira/api_token"
-  type  = "SecureString"
-  value = var.jira_api_token
+  count  = var.enable_jira_integration ? 1 : 0
+  name   = "/soar/jira/api_token"
+  type   = "SecureString"
+  key_id = var.runtime.key
+  value  = var.jira_api_token
 
   tags = merge(
     var.tags,
@@ -427,10 +455,11 @@ resource "aws_ssm_parameter" "jira_api_token" {
 
 # SIEM configuration
 resource "aws_ssm_parameter" "siem_endpoint" {
-  count = var.enable_siem_integration ? 1 : 0
-  name  = "/soar/siem/endpoint"
-  type  = "SecureString"
-  value = var.siem_endpoint
+  count  = var.enable_siem_integration ? 1 : 0
+  name   = "/soar/siem/endpoint"
+  type   = "SecureString"
+  key_id = var.runtime.key
+  value  = var.siem_endpoint
 
   tags = merge(
     var.tags,
@@ -442,10 +471,11 @@ resource "aws_ssm_parameter" "siem_endpoint" {
 }
 
 resource "aws_ssm_parameter" "siem_api_key" {
-  count = var.enable_siem_integration ? 1 : 0
-  name  = "/soar/siem/api_key"
-  type  = "SecureString"
-  value = var.siem_api_key
+  count  = var.enable_siem_integration ? 1 : 0
+  name   = "/soar/siem/api_key"
+  type   = "SecureString"
+  key_id = var.runtime.key
+  value  = var.siem_api_key
 
   tags = merge(
     var.tags,

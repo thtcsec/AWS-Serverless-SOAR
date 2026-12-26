@@ -1,6 +1,6 @@
 # Development Environment Configuration
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.1"
 
   backend "s3" {
     bucket         = "soar-tf-state-dev"
@@ -26,7 +26,8 @@ provider "aws" {
 # Network Module
 # ==========================================
 module "network" {
-  source = "../../modules/network"
+  log_key = module.runtime.settings.key
+  source  = "../../modules/network"
 
   environment = var.environment
   vpc_cidr    = var.vpc_cidr
@@ -49,13 +50,14 @@ module "network" {
 # SOAR Module
 # ==========================================
 module "soar" {
+  log_key       = module.runtime.settings.key
   worker_digest = var.worker_digest
   source        = "../../modules/soar"
 
   environment                 = var.environment
   aws_region                  = var.aws_region
   isolation_security_group_id = module.network.isolation_security_group_id
-  worker_security_group_id    = module.network.worker_security_group_id
+  vpc_id                      = module.network.vpc_id
   private_subnet_ids          = module.network.private_subnet_ids
   container_registry          = var.container_registry
   worker_desired_count        = var.worker_desired_count
@@ -73,7 +75,8 @@ module "soar" {
 # Events Module
 # ==========================================
 module "events" {
-  source = "../../modules/events"
+  runtime = module.runtime.settings
+  source  = "../../modules/events"
 
   environment       = var.environment
   main_queue_arn    = module.soar.main_queue_arn
@@ -93,7 +96,9 @@ module "events" {
 # Security Module
 # ==========================================
 module "security" {
-  source = "../../modules/security"
+  audit_destinations            = var.audit_destinations
+  manage_guardduty_organization = var.manage_guardduty_organization
+  source                        = "../../modules/security"
 
   environment     = var.environment
   soar_account_id = var.soar_account_id
@@ -124,7 +129,8 @@ module "security" {
 # Integrations Module
 # ==========================================
 module "integrations" {
-  source = "../../modules/integrations"
+  runtime = module.runtime.settings
+  source  = "../../modules/integrations"
 
   environment = var.environment
 
@@ -145,4 +151,9 @@ module "integrations" {
       Environment = var.environment
     }
   )
+}
+
+moved {
+  from = module.network.aws_security_group.worker_sg
+  to   = module.soar.aws_security_group.worker_sg
 }

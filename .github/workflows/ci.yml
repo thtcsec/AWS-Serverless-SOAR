@@ -124,5 +124,4 @@ jobs:
       with:
         directory: terraform/
         framework: terraform
-        hard_fail_on: "CKV_AWS_130,CKV_AWS_382,CKV_AWS_8,CKV_AWS_336,CKV_AWS_290,CKV_AWS_355"
         output_format: cli

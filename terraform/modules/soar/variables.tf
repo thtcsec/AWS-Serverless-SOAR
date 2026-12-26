@@ -72,8 +72,8 @@ variable "isolation_security_group_id" {
   type        = string
 }
 
-variable "worker_security_group_id" {
-  description = "Security group ID for worker tasks"
+variable "vpc_id" {
+  description = "Worker VPC"
   type        = string
 }
 

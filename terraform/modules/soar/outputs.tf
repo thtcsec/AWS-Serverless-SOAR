@@ -52,3 +52,7 @@ output "ecs_log_group" {
   description = "Name of the ECS CloudWatch log group"
   value       = aws_cloudwatch_log_group.ecs_logs.name
 }
+
+output "worker_security_group_id" {
+  value = aws_security_group.worker_sg.id
+}

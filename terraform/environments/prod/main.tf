@@ -1,6 +1,6 @@
 # Production Environment Configuration
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.1"
 
   backend "s3" {
     bucket         = "soar-tf-state-prod"
@@ -26,7 +26,8 @@ provider "aws" {
 # Network Module
 # ==========================================
 module "network" {
-  source = "../../modules/network"
+  log_key = module.runtime.settings.key
+  source  = "../../modules/network"
 
   environment = var.environment
   vpc_cidr    = var.vpc_cidr
@@ -49,13 +50,14 @@ module "network" {
 # SOAR Module
 # ==========================================
 module "soar" {
+  log_key       = module.runtime.settings.key
   worker_digest = var.worker_digest
   source        = "../../modules/soar"
 
   environment                 = var.environment
   aws_region                  = var.aws_region
   isolation_security_group_id = module.network.isolation_security_group_id
-  worker_security_group_id    = module.network.worker_security_group_id
+  vpc_id                      = module.network.vpc_id
   private_subnet_ids          = module.network.private_subnet_ids
   container_registry          = var.container_registry
   worker_desired_count        = var.worker_desired_count
@@ -67,4 +69,9 @@ module "soar" {
       Environment = var.environment
     }
   )
+}
+
+moved {
+  from = module.network.aws_security_group.worker_sg
+  to   = module.soar.aws_security_group.worker_sg
 }

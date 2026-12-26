@@ -15,7 +15,8 @@ resource "aws_dynamodb_table" "pending_approvals" {
   }
 
   server_side_encryption {
-    enabled = true
+    kms_key_arn = module.runtime.settings.key
+    enabled     = true
   }
 
   tags = {

@@ -32,3 +32,10 @@ def test_runtime_privileges():
         assert f'"{grant}"' not in bundle
     assert "arn:aws:ssm:*:*" not in bundle
     assert "arn:aws:iam::*:role/" not in bundle
+
+
+def test_wait_never_authorizes_termination():
+    workflow = (ROOT / "terraform/modules/soar/main.tf").read_text(encoding="utf8")
+    assert "terminate-instance" not in workflow
+    assert "TerminateInstance" not in workflow
+    assert "ManualReviewRequired" in workflow

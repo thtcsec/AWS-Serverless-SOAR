@@ -20,18 +20,10 @@ output "private_subnet_ids" {
 
 output "isolation_security_group_id" {
   description = "ID of the isolation security group"
-  value       = aws_security_group.isolation_sg.id
+  value       = aws_default_security_group.quarantine.id
 }
 
-output "worker_security_group_id" {
-  description = "ID of the worker security group"
-  value       = aws_security_group.worker_sg.id
-}
 
-output "vulnerable_security_group_id" {
-  description = "ID of the vulnerable security group"
-  value       = aws_security_group.vulnerable_sg.id
-}
 
 output "internet_gateway_id" {
   description = "ID of the internet gateway"

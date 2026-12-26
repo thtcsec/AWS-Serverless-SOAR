@@ -88,7 +88,7 @@ resource "aws_iam_policy" "step_function_policy" {
     Statement = [{
       Effect   = "Allow"
       Action   = "lambda:InvokeFunction"
-      Resource = [for fn in ["detect-severity", "isolate-instance", "create-snapshot", "terminate-instance"] : "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${var.environment}-soar-${fn}"]
+      Resource = [for fn in ["detect-severity", "isolate-instance", "create-snapshot"] : "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${var.environment}-soar-${fn}"]
     }]
   })
 }
@@ -98,7 +98,40 @@ resource "aws_iam_role_policy_attachment" "step_function_policy_attach" {
   policy_arn = aws_iam_policy.step_function_policy.arn
 }
 
+resource "aws_cloudwatch_log_group" "workflow" {
+  name              = "/aws/vendedlogs/states/${var.environment}-soar"
+  retention_in_days = 365
+  kms_key_id        = var.log_key
+}
+
+resource "aws_iam_role_policy" "workflow_telemetry" {
+  role = aws_iam_role.step_function_role.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery",
+        "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:PutResourcePolicy",
+        "logs:DescribeResourcePolicies", "logs:DescribeLogGroups",
+        "xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules",
+        "xray:GetSamplingTargets"
+      ]
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } }
+    }]
+  })
+}
 resource "aws_sfn_state_machine" "incident_response" {
+  depends_on = [aws_iam_role_policy.workflow_telemetry]
+  tracing_configuration {
+    enabled = true
+  }
+  logging_configuration {
+    log_destination        = "${aws_cloudwatch_log_group.workflow.arn}:*"
+    include_execution_data = true
+    level                  = "ALL"
+  }
   name     = "${var.environment}-soar-incident-response"
   role_arn = aws_iam_role.step_function_role.arn
 
@@ -141,18 +174,12 @@ resource "aws_sfn_state_machine" "incident_response" {
       HumanApproval = {
         Type    = "Wait"
         Seconds = var.approval_wait_time
-        Next    = "TerminateInstance"
+        Next    = "ReviewRequired"
       }
-      TerminateInstance = {
-        Type     = "Task"
-        Resource = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${var.environment}-soar-terminate-instance"
-        End      = true
-        Retry = [{
-          ErrorEquals     = ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"]
-          IntervalSeconds = 2
-          MaxAttempts     = 2
-          BackoffRate     = 2.0
-        }]
+      ReviewRequired = {
+        Type  = "Fail"
+        Error = "ManualReviewRequired"
+        Cause = "Review the isolated instance in the approval workflow. No destructive action was authorized."
       }
     }
   })
@@ -250,7 +277,7 @@ resource "aws_ecs_service" "isolation_worker" {
 
   network_configuration {
     subnets          = var.private_subnet_ids
-    security_groups  = [var.worker_security_group_id]
+    security_groups  = [aws_security_group.worker_sg.id]
     assign_public_ip = false
   }
 
@@ -350,7 +377,8 @@ resource "aws_iam_role_policy_attachment" "ecs_task_policy_attach" {
 # ==========================================
 resource "aws_cloudwatch_log_group" "ecs_logs" {
   name              = "/ecs/${var.environment}-soar-isolation-worker"
-  retention_in_days = 30
+  retention_in_days = 365
+  kms_key_id        = var.log_key
 
   tags = merge(
     var.tags,
@@ -363,3 +391,30 @@ resource "aws_cloudwatch_log_group" "ecs_logs" {
 
 # Data source for current account
 data "aws_caller_identity" "current" {}
+
+variable "log_key" { type = string }
+
+resource "aws_security_group" "worker_sg" {
+  name        = "${var.environment}-soar-worker-sg"
+  description = "Security group for SOAR container workers"
+  vpc_id      = var.vpc_id
+
+  ingress = []
+
+  egress {
+    description = "HTTPS to service endpoints"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = merge(
+    var.tags,
+    {
+      Name        = "${var.environment}-soar-worker-sg"
+      Environment = var.environment
+      Purpose     = "worker-containers"
+    }
+  )
+}

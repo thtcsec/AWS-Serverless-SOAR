@@ -98,7 +98,10 @@ data "aws_ami" "amazon_linux_2" {
 
 resource "aws_instance" "target_ec2" {
   ami                         = data.aws_ami.amazon_linux_2.id
-  instance_type               = "t2.micro"
+  instance_type               = "t3.micro"
+  ebs_optimized               = true
+  monitoring                  = true
+  iam_instance_profile        = aws_iam_instance_profile.target.name
   subnet_id                   = aws_subnet.public_subnet.id
   vpc_security_group_ids      = [aws_security_group.vulnerable_sg.id]
   associate_public_ip_address = false
@@ -127,7 +130,8 @@ resource "aws_guardduty_detector" "detector" {
 # 4. NOTIFICATION (SNS)
 # ==========================================
 resource "aws_sns_topic" "soar_alerts" {
-  name = "soar-security-alerts"
+  name              = "soar-security-alerts"
+  kms_master_key_id = module.runtime.settings.key
 }
 
 resource "aws_sns_topic_subscription" "email_sub" {
@@ -147,6 +151,17 @@ locals {
 }
 
 resource "aws_lambda_function" "soar_responder" {
+  depends_on              = [aws_iam_role_policy_attachment.runtime_lambda_exec_role]
+  code_signing_config_arn = module.runtime.settings.signing
+  kms_key_arn             = module.runtime.settings.key
+  dead_letter_config {
+    target_arn = module.runtime.settings.dlq
+  }
+  vpc_config {
+    subnet_ids         = module.runtime.settings.subnets
+    security_group_ids = [aws_security_group.responders.id]
+  }
+
   filename                       = local.lambda_package_path
   function_name                  = "soar-incident-responder"
   role                           = aws_iam_role.lambda_exec_role.arn
@@ -212,6 +227,17 @@ resource "aws_lambda_permission" "allow_eventbridge" {
 # ==========================================
 
 resource "aws_lambda_function" "iam_soar_responder" {
+  depends_on              = [aws_iam_role_policy_attachment.runtime_lambda_exec_role]
+  code_signing_config_arn = module.runtime.settings.signing
+  kms_key_arn             = module.runtime.settings.key
+  dead_letter_config {
+    target_arn = module.runtime.settings.dlq
+  }
+  vpc_config {
+    subnet_ids         = module.runtime.settings.subnets
+    security_group_ids = [aws_security_group.responders.id]
+  }
+
   filename                       = local.lambda_package_path
   function_name                  = "iam-soar-incident-responder"
   role                           = aws_iam_role.lambda_exec_role.arn
@@ -266,6 +292,17 @@ resource "aws_lambda_permission" "allow_eventbridge_iam" {
 # ==========================================
 
 resource "aws_lambda_function" "s3_soar_responder" {
+  depends_on              = [aws_iam_role_policy_attachment.runtime_lambda_exec_role]
+  code_signing_config_arn = module.runtime.settings.signing
+  kms_key_arn             = module.runtime.settings.key
+  dead_letter_config {
+    target_arn = module.runtime.settings.dlq
+  }
+  vpc_config {
+    subnet_ids         = module.runtime.settings.subnets
+    security_group_ids = [aws_security_group.responders.id]
+  }
+
   filename                       = local.lambda_package_path
   function_name                  = "s3-soar-incident-responder"
   role                           = aws_iam_role.lambda_exec_role.arn
@@ -316,4 +353,11 @@ resource "aws_lambda_permission" "allow_eventbridge_s3" {
   function_name = aws_lambda_function.s3_soar_responder.function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.s3_finding.arn
+}
+
+# Adopt the VPC default group and revoke all rules, including default egress.
+resource "aws_default_security_group" "quarantine" {
+  vpc_id  = aws_vpc.soar_vpc.id
+  ingress = []
+  egress  = []
 }

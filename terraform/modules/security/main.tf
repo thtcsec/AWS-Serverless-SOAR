@@ -327,7 +327,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "central_logs" {
   bucket = aws_s3_bucket.central_logs.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.soar_key.arn
     }
   }
 }
@@ -399,6 +400,24 @@ resource "aws_macie2_classification_export_configuration" "s3_export" {
 
 # KMS key for Macie export encryption
 resource "aws_kms_key" "soar_key" {
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+      Action    = "kms:*"
+      Resource  = "*"
+      }, {
+      Effect    = "Allow"
+      Principal = { Service = "macie.amazonaws.com" }
+      Action    = ["kms:GenerateDataKey", "kms:Encrypt"]
+      Resource  = "*"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike      = { "aws:SourceArn" = "arn:aws:macie2:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:*" }
+      }
+    }]
+  })
   description             = "KMS key for SOAR data encryption"
   deletion_window_in_days = 7
   enable_key_rotation     = true
