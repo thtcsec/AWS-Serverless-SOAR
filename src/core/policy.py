@@ -156,7 +156,7 @@ class PolicyEngine:
             return "critical finding"
         for field, name in (("resource", "PROTECTED_RESOURCES"), ("action", "HIGH_IMPACT_ACTIONS")):
             values = {v.strip() for v in os.getenv(name, "").split(",") if v.strip()}
-            if getattr(incident, field) in values:
+            if getattr(incident, field).strip() in values:
                 return name.lower()
         return ""
 

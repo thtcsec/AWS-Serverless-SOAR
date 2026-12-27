@@ -4,6 +4,12 @@
 
 # 🚀 AWS Serverless Security Orchestration, Automation, and Response (SOAR)
 
+**[v3.0.0](https://github.com/thtcsec/AWS-Serverless-SOAR/releases/tag/v3.0.0)** · [Migration and rollback](MIGRATION_v3.md) · [Reproduce the benchmark](docs/BENCHMARK.md)
+
+The Lambda ZIP is unsigned. Sign the exact stable artifact before deploying with Enforce. The RC1 signature and sandbox plan cover only the earlier build.
+
+On 6,000 synthetic inputs, scorer recall rose from 83.72% to 85.91% and false positives rose from 308 to 325. All 1,000 replay checks passed locally. See the benchmark for assumptions and limits.
+
 ![Release](https://img.shields.io/github/v/release/thtcsec/AWS-Serverless-SOAR?display_name=tag)
 ![AWS](https://img.shields.io/badge/AWS-%23FF9900.svg?style=for-the-badge&logo=amazon-aws&logoColor=white) 
 ![Terraform](https://img.shields.io/badge/terraform-%235835CC.svg?style=for-the-badge&logo=terraform&logoColor=white) 

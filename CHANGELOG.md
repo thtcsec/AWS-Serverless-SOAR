@@ -5,6 +5,21 @@ All notable changes to **AWS Serverless SOAR** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-27
+
+Read the [migration guide](https://github.com/thtcsec/AWS-Serverless-SOAR/blob/v3.0.0/MIGRATION_v3.md) before upgrading from v2 or RC1. The Lambda ZIP is unsigned. Sign the exact stable artifact before deploying with Enforce. The RC1 signature and sandbox plan cover only the earlier build.
+
+### Changes since v2
+
+- Require analyst review for critical findings. Scope correlation by entity and time, guard against duplicate delivery and enforce approval deadlines.
+- Enforce Lambda signing, move responders into private networking and handle partial SQS batch failures with DynamoDB approval records.
+
+### Final hardening since RC1
+
+- Reject invalid numeric scoring inputs and ignore padded placeholder identities. Trim protected resource and action names before matching.
+- Bundle the reviewed runtime policy and verify its bytes before publishing. Lambda and VPC flow log creation now wait for the relevant IAM policies.
+- Publish [reproducible component measurements](https://github.com/thtcsec/AWS-Serverless-SOAR/blob/v3.0.0/docs/BENCHMARK.md), including the increase in false positives. Live end-to-end execution and rollback remain unverified.
+
 ## [3.0.0-rc.1] - 2026-12-26
 
 **Release candidate for sandbox evaluation.** Read the [v2 to v3 migration guide](https://github.com/thtcsec/AWS-Serverless-SOAR/blob/v3.0.0-rc.1/MIGRATION_v3.md) before changing infrastructure.

@@ -151,7 +151,12 @@ locals {
 }
 
 resource "aws_lambda_function" "soar_responder" {
-  depends_on              = [aws_iam_role_policy_attachment.runtime_lambda_exec_role]
+  depends_on = [
+    aws_iam_role_policy_attachment.runtime_lambda_exec_role,
+    aws_iam_role_policy_attachment.attach_approval_store,
+    aws_iam_role_policy_attachment.attach_soar_policy,
+    aws_iam_role_policy_attachment.lambda_xray_access,
+  ]
   code_signing_config_arn = module.runtime.settings.signing
   kms_key_arn             = module.runtime.settings.key
   dead_letter_config {
@@ -227,7 +232,12 @@ resource "aws_lambda_permission" "allow_eventbridge" {
 # ==========================================
 
 resource "aws_lambda_function" "iam_soar_responder" {
-  depends_on              = [aws_iam_role_policy_attachment.runtime_lambda_exec_role]
+  depends_on = [
+    aws_iam_role_policy_attachment.runtime_lambda_exec_role,
+    aws_iam_role_policy_attachment.attach_approval_store,
+    aws_iam_role_policy_attachment.attach_soar_policy,
+    aws_iam_role_policy_attachment.lambda_xray_access,
+  ]
   code_signing_config_arn = module.runtime.settings.signing
   kms_key_arn             = module.runtime.settings.key
   dead_letter_config {
@@ -292,7 +302,12 @@ resource "aws_lambda_permission" "allow_eventbridge_iam" {
 # ==========================================
 
 resource "aws_lambda_function" "s3_soar_responder" {
-  depends_on              = [aws_iam_role_policy_attachment.runtime_lambda_exec_role]
+  depends_on = [
+    aws_iam_role_policy_attachment.runtime_lambda_exec_role,
+    aws_iam_role_policy_attachment.attach_approval_store,
+    aws_iam_role_policy_attachment.attach_soar_policy,
+    aws_iam_role_policy_attachment.lambda_xray_access,
+  ]
   code_signing_config_arn = module.runtime.settings.signing
   kms_key_arn             = module.runtime.settings.key
   dead_letter_config {

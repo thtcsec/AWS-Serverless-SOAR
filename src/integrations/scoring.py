@@ -1,4 +1,5 @@
 import logging
+import math
 from typing import Any
 
 from ..core.policy_config import get_policy_config
@@ -45,6 +46,11 @@ class ScoringEngine:
         Formula: (VT_malicious * 2) + (Abuse_score * 0.5) + (Initial_Severity * 3) + Anomaly_boost
         Anomaly_boost applies when anomaly_score < anomaly_flag_threshold (from Nickel policy).
         """
+
+        if type(initial_severity) not in (int, float) or not 0 <= initial_severity <= 10:
+            raise ValueError("Severity must be numeric and within [0, 10]")
+        if type(anomaly_score) not in (int, float) or not math.isfinite(anomaly_score):
+            raise ValueError("Anomaly score must be finite")
 
         def signal(provider: str, field: str, limit: int) -> int | None:
             report = intel_data.get(provider)

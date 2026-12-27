@@ -1,12 +1,16 @@
-# AWS Serverless SOAR migration from v2 to v3.0.0-rc.1
+# AWS Serverless SOAR migration from v2 to v3.0.0
 
-This release candidate changes infrastructure inputs, permissions and event delivery. Use an isolated sandbox first. Keep the v2 deployment available while testing.
+This release changes infrastructure inputs, permissions and event delivery. Use an isolated sandbox first. Keep the v2 deployment available while testing.
+
+### Upgrading from RC1
+
+The Lambda ZIP is unsigned. Sign the exact stable artifact before deploying with Enforce. The RC1 signature and sandbox plan cover only the earlier build. Verify the new checksum and inspect `config/soar_policy.json` inside the archive. Lambda and VPC flow log creation now wait for the relevant IAM policies. Replay representative events with your protected resource names and inspect approval decisions. Keep the previous artifact and policy together for rollback.
 
 ## 1. Preserve the current deployment
 
 Record the active revision, resource IDs, backend, workspace and region. Back up state securely. Keep pending approvals and event records intact. Reconcile any existing infrastructure missing from state before planning. Do not run the legacy deployment scripts for a preview. They can apply changes.
 
-Download `soar-lambda-v3.0.0-rc.1.zip` and `SHA256SUMS` from the same release. In the download directory run `sha256sum -c SHA256SUMS` before extracting the archive.
+Download `soar-lambda-v3.0.0.zip` and `SHA256SUMS` from the same release. In the download directory run `sha256sum -c SHA256SUMS` before extracting the archive.
 
 ## 2. Prepare the Lambda package and networking
 

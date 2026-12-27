@@ -26,9 +26,18 @@ python -m pip install -r "$ROOT/src/requirements.txt" -t "$BUILD" \
   --upgrade
 
 echo "==> Copying src/"
-cp -a "$ROOT/src" "$BUILD/src"
+(
+  cd "$ROOT"
+  find src -type f -name '*.py' -exec cp --parents -t "$BUILD" {} +
+)
 find "$BUILD" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
 find "$BUILD" -type f -name '*.pyc' -delete 2>/dev/null || true
+
+# Include only the reviewed runtime policy from config.
+test ! -L "$ROOT/config"
+test ! -L "$ROOT/config/soar_policy.json"
+mkdir -p "$BUILD/config"
+cp "$ROOT/config/soar_policy.json" "$BUILD/config/soar_policy.json"
 
 echo "==> Zipping $ZIP_NAME"
 (
@@ -38,6 +47,7 @@ echo "==> Zipping $ZIP_NAME"
 
 (
   cd "$DIST"
+  unzip -p "$ZIP_NAME" config/soar_policy.json | cmp - "$ROOT/config/soar_policy.json"
   sha256sum "$ZIP_NAME" > SHA256SUMS
 )
 

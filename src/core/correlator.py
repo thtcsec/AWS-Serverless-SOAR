@@ -39,8 +39,8 @@ def scope(item: UnifiedIncident) -> str:
 
 def keys(item: UnifiedIncident):
     for field in ("actor", "resource"):
-        value = getattr(item, field)
-        if value and value.lower() not in {"unknown", "anonymous", "n/a", "-"} and value != item.source_ip:
+        value = getattr(item, field).strip()
+        if value and value.lower() not in {"unknown", "anonymous", "n/a", "-"} and value != item.source_ip.strip():
             yield field, value
 
 
